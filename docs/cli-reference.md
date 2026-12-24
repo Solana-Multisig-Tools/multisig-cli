@@ -25,7 +25,8 @@ Configuration is resolved in this order:
 | Option | Description |
 |---|---|
 | `--cluster <URL|MONIKER>` | RPC endpoint. Supports `mainnet`, `devnet`, `testnet`, `localhost`, or a full URL. |
-| `--keypair <FILE>` | Path to a Solana keypair JSON file. |
+| `--keypair <FILE>` | Path to a Solana keypair JSON file or a post-quantum key file. Defaults to `~/.config/solana/id.json`, as in the Solana CLI. |
+| `--fee-payer <FILE>` | Keypair file or `usb://ledger` that pays instead of the signer. A post-quantum key defaults to `~/.config/solana/id.json`. |
 | `--ledger [N]` | Use a Ledger hardware wallet, optionally with an account index or Ledger URI. |
 | `--multisig <ADDR>` | Squads v4 multisig address. |
 | `--vault-index <N>` | Vault index, default `0`. |
@@ -43,6 +44,7 @@ Configuration is resolved in this order:
 |---|---|
 | `MSIG_CLUSTER` | Overrides configured cluster. |
 | `MSIG_KEYPAIR` | Overrides configured keypair. |
+| `MSIG_FEE_PAYER` | Overrides configured fee payer. |
 | `MSIG_MULTISIG` | Overrides configured multisig. |
 | `MSIG_PRIORITY_FEE` | Overrides configured priority fee. |
 | `MSIG_PROGRAM_ID` | Overrides the Squads program ID. |
@@ -52,6 +54,7 @@ Configuration is resolved in this order:
 
 | Command | Purpose |
 |---|---|
+| `msig key create [--scheme <SCHEME>]` | Create a key file: `ed25519` (default, a Solana wallet), `mldsa44`, `falcon512`, or `vector-ed25519`. Your first key becomes the default. |
 | `msig multisig create` | Create a Squads v4 multisig. |
 | `msig multisig info` | Show multisig config and members. |
 | `msig multisig set-threshold` | Propose a threshold change. |

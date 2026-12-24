@@ -10,9 +10,21 @@ This CLI treats signing inputs as security boundaries. Convenience metadata is n
 - Advisory decoded instruction names are not independently derivable from the Solana message alone and are not trusted on import.
 - `tx combine` only merges signatures from `.sqds` files with identical transaction-critical metadata and message bytes, and re-verifies every merged signature against the stored message.
 
+## Post-Quantum Keys
+
+- The member is an account of the Vector program, not the key itself. `msig` derives the address from the key file on every load and refuses a file whose seed does not match its address.
+- Before anything is signed, `msig` reads the account and refuses it unless the Vector program owns it and it holds this key.
+- The key signs the instructions, their accounts, the account's current nonce, and an expiry of 300 slots. It signs only after the confirmation prompt, and never into an `.sqds` file: whoever holds that signature can submit it until it expires. `--dry-run` signs nothing.
+- The key does not sign the compute limits or the priority fee. The fee payer signs those.
+- Once the key has signed, rejecting the transaction on a Ledger that pays for it stops `msig` from sending it, and it expires.
+- The expiry counts from the slot that the RPC reports, so it is as honest as the RPC.
+- Rent for that account and everything the member creates comes from the fee payer.
+- The fee payer is an ordinary wallet, `~/.config/solana/id.json` unless the user names another. It has no say in the multisig.
+- The first time a key signs, `msig` registers that account, after showing the cost and asking.
+
 ## Ledger Message Hash
 
-Ledger Solana blind signing displays a Base58 SHA-256 hash of the raw Solana message bytes. Before any Ledger signing prompt, the CLI prints the same `Message Hash` value from the exact message it is about to sign. Operators should compare the CLI hash with the Ledger hash before approval.
+Ledger Solana blind signing displays a Base58 SHA-256 hash of the raw Solana message bytes. A Ledger that pays for a post-quantum key needs version 1.18.0 or later of the Solana app. Before any Ledger signing prompt, the CLI prints the same `Message Hash` value from the exact message it is about to sign. Operators should compare the CLI hash with the Ledger hash before approval.
 
 ## Templates
 
@@ -72,6 +84,7 @@ Untrusted `.msig.toml` may set:
 Untrusted `.msig.toml` may not set:
 
 - `default.keypair`
+- `default.fee_payer`
 - `default.program_id`
 - `default.priority_fee`
 - localhost RPC
@@ -79,7 +92,7 @@ Untrusted `.msig.toml` may not set:
 
 Project config never expands `${ENV_VAR}` placeholders, even when trusted.
 
-To trust a reviewed project config for the current command, set `MSIG_TRUST_PROJECT_CONFIG=1`. This allows the same fields as user config, including custom RPC URLs, localhost, keypair path, program ID, and priority fee.
+To trust a reviewed project config for the current command, set `MSIG_TRUST_PROJECT_CONFIG=1`. This allows the same fields as user config, including custom RPC URLs, localhost, keypair and fee payer paths, program ID, and priority fee.
 
 ## Custom RPC Trust
 
@@ -102,7 +115,7 @@ For mainnet signing, prefer a provider or self-hosted endpoint you control and c
 - Cargo commands run with `--locked`; release artifacts come from `Cargo.lock`.
 - Every pull request runs RustSec advisory checks, the repository dependency policy in `deny.toml`, formatting, feature-matrix tests, clippy with warnings denied, and `cargo package --locked`.
 - Release builds rerun tests and clippy, package the crate, build Linux x86_64 and macOS x86_64/aarch64 binaries, and emit SHA-256 checksums.
-- Release binaries are built with the `ledger` feature only; the experimental TUI feature is tested in CI but not shipped.
+- Release binaries are built with the `ledger` and `vector` features only; the experimental TUI feature is tested in CI but not shipped.
 - The release workflow publishes only from an existing strict `vMAJOR.MINOR.PATCH` tag and creates a draft GitHub release. Workflow dispatch can run the same path as a dry run without publishing.
 - `scripts/release-dry-run.sh` mirrors the release validation path locally and emits host-platform checksums under `target/release-dry-run`.
 - Squads SDK and SPL SDK crates are intentionally not test dependencies for this CLI.
