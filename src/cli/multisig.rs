@@ -2,7 +2,7 @@ use super::{build_context, load_config_only, next_verb, parse_value, GlobalOpts}
 use crate::application::{config_tx, inspect, multisig};
 use crate::domain::transaction::SpendingLimitPeriod;
 use crate::error::{MsigError, OutputMode};
-use crate::output::{format_sol, json, table};
+use crate::output::{format_sol, json};
 use solana_pubkey::Pubkey;
 
 pub fn run(globals: GlobalOpts, mut parser: lexopt::Parser) -> Result<(), MsigError> {
@@ -484,18 +484,7 @@ fn cmd_info(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Msig
                 println!("Rent collector: {rc}");
             }
             println!();
-            let headers = &["Member", "Permissions"];
-            let rows: Vec<Vec<String>> = info
-                .members
-                .iter()
-                .map(|m| {
-                    vec![
-                        m.key.to_string(),
-                        table::format_permissions(m.permissions.0),
-                    ]
-                })
-                .collect();
-            table::print_table(headers, &rows);
+            super::member::print_members(&rpc, &info.members, str::to_string)?;
         }
     }
     Ok(())

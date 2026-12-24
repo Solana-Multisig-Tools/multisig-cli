@@ -1,7 +1,10 @@
 use super::{build_context, load_config_only, next_verb, parse_value, GlobalOpts};
 use crate::application::{config_tx, inspect};
+use crate::domain::multisig::Member;
 use crate::error::{MsigError, OutputMode};
+use crate::infra::rpc::RpcProvider;
 use crate::output::{json, table};
+use solana_pubkey::Pubkey;
 
 pub fn run(globals: GlobalOpts, mut parser: lexopt::Parser) -> Result<(), MsigError> {
     let verb = next_verb(&mut parser, "member")?;
@@ -50,24 +53,52 @@ fn cmd_list(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Msig
     match output_mode {
         OutputMode::Json => json::print_json(&info.members),
         OutputMode::Text => {
-            let headers = &["Member", "Permissions"];
-            let rows: Vec<Vec<String>> = info
-                .members
-                .iter()
-                .map(|m| {
-                    vec![
-                        crate::infra::config::labels::format_address(
-                            &m.key.to_string(),
-                            &cfg.labels,
-                            cfg.truncate_addresses,
-                        ),
-                        table::format_permissions(m.permissions.0),
-                    ]
-                })
-                .collect();
-            table::print_table(headers, &rows);
+            print_members(&rpc, &info.members, |key| {
+                crate::infra::config::labels::format_address(
+                    key,
+                    &cfg.labels,
+                    cfg.truncate_addresses,
+                )
+            })?;
         }
     }
+    Ok(())
+}
+
+fn key_badges(rpc: &dyn RpcProvider, keys: &[Pubkey]) -> Result<Vec<String>, MsigError> {
+    #[cfg(feature = "vector")]
+    return crate::infra::signer::vector::badges(rpc, keys);
+    #[cfg(not(feature = "vector"))]
+    {
+        let _ = rpc;
+        Ok(vec![String::new(); keys.len()])
+    }
+}
+
+pub(super) fn print_members(
+    rpc: &dyn RpcProvider,
+    members: &[Member],
+    format_key: impl Fn(&str) -> String,
+) -> Result<(), MsigError> {
+    let keys: Vec<Pubkey> = members.iter().map(|m| m.key).collect();
+    let badges = key_badges(rpc, &keys)?;
+
+    let mut headers = vec!["Member", "Permissions"];
+    if badges.iter().any(|badge| !badge.is_empty()) {
+        headers.push("Key");
+    }
+    let rows: Vec<Vec<String>> = members
+        .iter()
+        .zip(badges)
+        .map(|(m, badge)| {
+            vec![
+                format_key(&m.key.to_string()),
+                table::format_permissions(m.permissions.0),
+                badge,
+            ]
+        })
+        .collect();
+    table::print_table(&headers, &rows);
     Ok(())
 }
 

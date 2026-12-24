@@ -8,37 +8,42 @@ pub struct KeypairSigner {
     secret: Zeroizing<Vec<u8>>,
 }
 
-impl KeypairSigner {
-    pub fn from_file(path: &str) -> Result<Self, MsigError> {
-        let p = Path::new(path);
-        if !p.exists() {
+pub(super) fn read_key_file(path: &str) -> Result<Zeroizing<String>, MsigError> {
+    let p = Path::new(path);
+    if !p.exists() {
+        return Err(MsigError::Signing(format!(
+            "keypair file not found: {path}"
+        )));
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let mode = p
+            .metadata()
+            .map_err(|e| MsigError::Signing(format!("cannot stat keypair file {path}: {e}")))?
+            .mode();
+        if mode & 0o077 != 0 {
             return Err(MsigError::Signing(format!(
-                "keypair file not found: {path}"
+                "keypair file {path} has insecure permissions {:o}. Run: chmod 600 {path}",
+                mode & 0o777
             )));
         }
+    }
 
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            let mode = p
-                .metadata()
-                .map_err(|e| MsigError::Signing(format!("cannot stat keypair file {path}: {e}")))?
-                .mode();
-            if mode & 0o077 != 0 {
-                return Err(MsigError::Signing(format!(
-                    "keypair file {path} has insecure permissions {:o}. Run: chmod 600 {path}",
-                    mode & 0o777
-                )));
-            }
-        }
+    Ok(Zeroizing::new(std::fs::read_to_string(p).map_err(|e| {
+        MsigError::Signing(format!("failed to read keypair file {path}: {e}"))
+    })?))
+}
 
-        let contents =
-            Zeroizing::new(std::fs::read_to_string(p).map_err(|e| {
-                MsigError::Signing(format!("failed to read keypair file {path}: {e}"))
-            })?);
+impl KeypairSigner {
+    pub fn from_file(path: &str) -> Result<Self, MsigError> {
+        Self::from_json(&read_key_file(path)?, path)
+    }
 
+    pub(super) fn from_json(contents: &str, path: &str) -> Result<Self, MsigError> {
         let bytes: Zeroizing<Vec<u8>> =
-            Zeroizing::new(serde_json::from_str(&contents).map_err(|e| {
+            Zeroizing::new(serde_json::from_str(contents).map_err(|e| {
                 MsigError::Signing(format!("failed to parse keypair JSON from {path}: {e}"))
             })?);
 

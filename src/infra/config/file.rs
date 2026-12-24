@@ -80,6 +80,11 @@ pub fn home_dir() -> Option<PathBuf> {
         })
 }
 
+/// The Solana CLI's default keypair.
+pub fn solana_keypair_path() -> Option<PathBuf> {
+    home_dir().map(|home| home.join(".config/solana/id.json"))
+}
+
 fn config_dir() -> Option<PathBuf> {
     std::env::var_os("XDG_CONFIG_HOME")
         .filter(|path| !path.is_empty())

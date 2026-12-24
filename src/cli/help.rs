@@ -17,7 +17,7 @@ pub fn print_help() {
     println!();
     println!("GLOBAL OPTIONS:");
     println!("  --cluster <URL|MONIKER>   RPC endpoint (devnet, mainnet, or URL)");
-    println!("  --keypair <FILE>          Path to keypair JSON");
+    println!("  --keypair <FILE>          Path to a keypair or post-quantum key file");
     println!(
         "  --fee-payer <FILE>        Keypair file or usb://ledger that pays instead of the signer"
     );

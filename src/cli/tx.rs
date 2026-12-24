@@ -577,6 +577,12 @@ fn cmd_export(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Ms
 
     let cfg = load_config_only(&globals)?;
     let signer = super::resolve_signer(&globals, &cfg)?;
+    if signer.on_chain().is_some() {
+        return Err(MsigError::Usage(
+            "a post-quantum key can't sign offline. Vote with 'msig proposal approve <INDEX>'"
+                .into(),
+        ));
+    }
     let member = signer.pubkey();
 
     let multisig_addr_str = globals

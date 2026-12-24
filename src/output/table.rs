@@ -37,6 +37,14 @@ pub fn colored(s: &str, color: &str) -> String {
     }
 }
 
+pub fn badge(s: &str) -> String {
+    if should_use_color() {
+        colored(&format!(" {s} "), "7")
+    } else {
+        format!("[{s}]")
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Table printing
 // ---------------------------------------------------------------------------

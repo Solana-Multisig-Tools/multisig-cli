@@ -2,10 +2,15 @@ pub mod keypair;
 #[cfg(feature = "ledger")]
 pub mod ledger;
 pub mod offline;
+#[cfg(feature = "vector")]
+pub mod vector;
 
 use solana_pubkey::Pubkey;
 
 use crate::error::MsigError;
+use crate::infra::config::file::solana_keypair_path;
+use crate::infra::instruction::Instruction;
+use crate::infra::rpc::RpcProvider;
 
 pub trait Signer: Send + Sync {
     fn pubkey(&self) -> Pubkey;
@@ -29,6 +34,65 @@ pub trait Signer: Send + Sync {
             Ok(None)
         }
     }
+
+    /// Set if a program checks the signature instead of the runtime.
+    fn on_chain(&self) -> Option<&dyn OnChainSigner> {
+        None
+    }
+}
+
+/// Signs instructions, not transactions: a program checks the signature and runs
+/// them as [`pubkey`](Signer::pubkey).
+pub trait OnChainSigner {
+    fn title(&self) -> String;
+
+    /// `None` if the key is already on-chain.
+    fn registration(
+        &self,
+        rpc: &dyn RpcProvider,
+        payer: &Pubkey,
+    ) -> Result<Option<Registration>, MsigError>;
+
+    /// [`authorize`](Self::authorize) without signing. Returns the compute units
+    /// that authorizing adds.
+    fn check(
+        &self,
+        rpc: &dyn RpcProvider,
+        payer: &Pubkey,
+        ixs: &[Instruction],
+    ) -> Result<u64, MsigError>;
+
+    /// An unsigned v1 message, since these keys and signatures do not fit in a
+    /// legacy transaction.
+    fn compile(
+        &self,
+        ixs: &[Instruction],
+        payer: &Pubkey,
+        blockhash: &str,
+        limits: Limits,
+    ) -> Result<Vec<u8>, MsigError>;
+
+    /// Wraps `ixs` with a signature that lets anyone run them. Call it only once
+    /// the user has confirmed.
+    fn authorize(
+        &self,
+        rpc: &dyn RpcProvider,
+        payer: &Pubkey,
+        ixs: Vec<Instruction>,
+    ) -> Result<Vec<Instruction>, MsigError>;
+}
+
+/// What a v1 message sets in place of ComputeBudget instructions.
+#[derive(Clone, Copy)]
+pub struct Limits {
+    pub compute_units: u32,
+    /// For the whole transaction, in lamports.
+    pub priority_fee: u64,
+}
+
+pub struct Registration {
+    pub instructions: Vec<Instruction>,
+    pub account_len: usize,
 }
 
 struct PaidBy {
@@ -59,10 +123,15 @@ impl Signer for PaidBy {
             None => self.signer.sign_as(key, message),
         }
     }
+
+    fn on_chain(&self) -> Option<&dyn OnChainSigner> {
+        self.signer.on_chain()
+    }
 }
 
 /// Resolve a signer from global options and config.
 /// Priority: --ledger > --keypair > config keypair
+/// A post-quantum key cannot pay, so `fee_payer` defaults to the Solana wallet.
 pub fn resolve_signer(
     ledger_flag: Option<&str>,
     keypair_flag: Option<&str>,
@@ -70,10 +139,27 @@ pub fn resolve_signer(
     fee_payer: Option<&str>,
 ) -> Result<Box<dyn Signer>, MsigError> {
     let signer = resolve_member(ledger_flag, keypair_flag, config_keypair)?;
-    let Some(payer) = fee_payer else {
-        return Ok(signer);
+    let payer = match fee_payer {
+        Some(value) => resolve_keypair_value(value)?,
+        None if signer.on_chain().is_none() => return Ok(signer),
+        None => {
+            let wallet = solana_keypair_path().filter(|path| path.exists());
+            let wallet = wallet.ok_or_else(|| {
+                MsigError::Config(
+                    "a post-quantum key needs a fee payer. Use --fee-payer <FILE>".into(),
+                )
+            })?;
+            Box::new(keypair::KeypairSigner::from_file(
+                &wallet.to_string_lossy(),
+            )?)
+        }
     };
-    let payer = resolve_keypair_value(payer)?;
+    if payer.on_chain().is_some() {
+        return Err(MsigError::Usage(
+            "a post-quantum key can't pay fees. Use a Solana wallet or a Ledger as the fee payer"
+                .into(),
+        ));
+    }
     Ok(Box::new(PaidBy { signer, payer }))
 }
 
@@ -136,6 +222,14 @@ fn resolve_keypair_value(value: &str) -> Result<Box<dyn Signer>, MsigError> {
         value.to_string()
     };
 
-    let signer = keypair::KeypairSigner::from_file(&expanded)?;
+    let contents = keypair::read_key_file(&expanded)?;
+    // A post-quantum key file is a JSON object. A keypair file is an array.
+    #[cfg(feature = "vector")]
+    if contents.trim_start().starts_with('{') {
+        return Ok(Box::new(vector::VectorSigner::from_json(
+            &contents, &expanded,
+        )?));
+    }
+    let signer = keypair::KeypairSigner::from_json(&contents, &expanded)?;
     Ok(Box::new(signer))
 }
