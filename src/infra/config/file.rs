@@ -80,7 +80,7 @@ pub fn home_dir() -> Option<PathBuf> {
         })
 }
 
-/// The Solana CLI's default keypair.
+/// The Solana CLI's default keypair, and so the default here.
 pub fn solana_keypair_path() -> Option<PathBuf> {
     home_dir().map(|home| home.join(".config/solana/id.json"))
 }

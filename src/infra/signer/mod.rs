@@ -146,7 +146,8 @@ pub fn resolve_signer(
             let wallet = solana_keypair_path().filter(|path| path.exists());
             let wallet = wallet.ok_or_else(|| {
                 MsigError::Config(
-                    "a post-quantum key needs a fee payer. Use --fee-payer <FILE>".into(),
+                    "a post-quantum key needs a fee payer. Run 'msig key create' to make one, or use --fee-payer <FILE>"
+                        .into(),
                 )
             })?;
             Box::new(keypair::KeypairSigner::from_file(
@@ -192,7 +193,7 @@ fn resolve_member(
     }
 
     Err(MsigError::Config(
-        "no signer available. Use --keypair <FILE>, --ledger, or set 'keypair' in config."
+        "no signer available. Run 'msig key create', or use --keypair <FILE> or --ledger."
             .to_string(),
     ))
 }

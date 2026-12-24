@@ -25,7 +25,10 @@ use theme::Theme;
 /// Main entry point for the TUI. Called when `msig tui` is run.
 pub fn launch_tui(globals: GlobalOpts) -> Result<(), MsigError> {
     let flags = globals.to_global_flags();
-    let cfg = config::load_config(&flags)?;
+    let mut cfg = config::load_config(&flags)?;
+    if globals.ledger.is_some() {
+        cfg.keypair = None;
+    }
 
     // Set up channels
     let (request_tx, request_rx) = mpsc::channel::<RpcRequest>();

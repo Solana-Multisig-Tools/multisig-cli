@@ -61,6 +61,9 @@ fips204 = { version = "0.5.2", default-features = false, features = ["default-rn
 # Never enable `shake256x4`: it changes the key that a seed makes.
 fn-dsa = { version = "=0.3.0", optional = true }
 rand_core = { version = "0.6", features = ["getrandom"], optional = true }
+# What solana-keygen makes wallets with
+bip39 = { version = "2.2.2", default-features = false, features = ["zeroize"], optional = true }
+solana-keypair = { version = "3.1.2", optional = true }
 
 [features]
 default = ["ledger", "vector"]
@@ -75,6 +78,8 @@ vector = [
   "dep:fips204",
   "dep:fn-dsa",
   "dep:rand_core",
+  "dep:bip39",
+  "dep:solana-keypair",
 ]
 tui = ["dep:ratatui", "dep:crossterm"]
 ledger = ["dep:ledger-transport-hid", "dep:ledger-apdu"]

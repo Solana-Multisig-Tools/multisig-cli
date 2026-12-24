@@ -130,6 +130,12 @@ pub fn load_config(global_flags: &GlobalFlags) -> Result<Config, MsigError> {
         config.truncate_addresses = val;
     }
 
+    if config.keypair.is_none() {
+        config.keypair = file::solana_keypair_path()
+            .filter(|wallet| wallet.exists())
+            .map(|wallet| wallet.display().to_string());
+    }
+
     validate_config(&config)?;
     Ok(config)
 }

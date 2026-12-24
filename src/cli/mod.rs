@@ -1,5 +1,7 @@
 pub mod config;
 pub mod help;
+#[cfg(feature = "vector")]
+pub mod key;
 pub mod member;
 pub mod multisig;
 pub mod program;
@@ -409,6 +411,8 @@ pub fn run() -> Result<(), MsigError> {
         "tx" => tx::run(globals, parser),
         "program" => program::run(globals, parser),
         "rent" => rent::run(globals, parser),
+        #[cfg(feature = "vector")]
+        "key" => key::run(globals, parser),
         "tui" => run_tui_command(globals),
         _ => Err(MsigError::Usage(format!(
             "unknown command: '{resource}'. Run 'msig --help'."

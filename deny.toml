@@ -96,6 +96,21 @@ name = "fn-dsa-vrfy"
 version = "*"
 allow = ["Unlicense"]
 
+[[licenses.exceptions]]
+name = "bip39"
+version = "*"
+allow = ["CC0-1.0"]
+
+[[licenses.exceptions]]
+name = "bitcoin_hashes"
+version = "*"
+allow = ["CC0-1.0"]
+
+[[licenses.exceptions]]
+name = "hex-conservative"
+version = "*"
+allow = ["CC0-1.0"]
+
 [bans]
 multiple-versions = "deny"
 wildcards = "deny"
@@ -110,6 +125,7 @@ skip = [
   { crate = "windows-sys@0.52.0", reason = "ring uses windows-sys 0.52 while crossterm/rustix use newer windows-sys" },
 ]
 skip-tree = [
+  { crate = "solana-keypair", reason = "solana-keygen makes wallets with this version, which uses an older rand" },
   { crate = "vector-signer", reason = "Vector uses the current Solana crates, and those use the current RustCrypto; msig is on the previous major version of both" },
 ]
 
