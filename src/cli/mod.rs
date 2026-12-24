@@ -13,12 +13,14 @@ pub mod vault;
 use crate::application::context::CommandContext;
 use crate::error::MsigError;
 use crate::infra::config::GlobalFlags;
+use crate::infra::signer::Signer;
 
 /// Global CLI options parsed from argv.
 #[derive(Debug, Default)]
 pub struct GlobalOpts {
     pub cluster: Option<String>,
     pub keypair: Option<String>,
+    pub fee_payer: Option<String>,
     pub ledger: Option<String>,
     pub multisig: Option<String>,
     pub vault_index: Option<u8>,
@@ -38,6 +40,7 @@ impl GlobalOpts {
         GlobalFlags {
             cluster: self.cluster.clone(),
             keypair: self.keypair.clone(),
+            fee_payer: self.fee_payer.clone(),
             multisig: self.multisig.clone(),
             commitment: self.commitment.clone(),
             vault_index: self.vault_index,
@@ -204,6 +207,14 @@ fn preparse_global_opts(args: Vec<String>) -> Result<(GlobalOpts, Vec<String>), 
                     globals.keypair =
                         Some(inline_or_next(inline_value, &args, &mut idx, "--keypair")?);
                 }
+                "fee-payer" => {
+                    globals.fee_payer = Some(inline_or_next(
+                        inline_value,
+                        &args,
+                        &mut idx,
+                        "--fee-payer",
+                    )?);
+                }
                 "multisig" => {
                     globals.multisig =
                         Some(inline_or_next(inline_value, &args, &mut idx, "--multisig")?);
@@ -277,11 +288,19 @@ fn preparse_global_opts(args: Vec<String>) -> Result<(GlobalOpts, Vec<String>), 
 /// Build a CommandContext for write operations that need a signer.
 fn build_context(globals: &GlobalOpts) -> Result<CommandContext, MsigError> {
     let cfg = crate::infra::config::load_config(&globals.to_global_flags())?;
-    CommandContext::build(
-        cfg,
+    let signer = resolve_signer(globals, &cfg)?;
+    CommandContext::build(cfg, signer, globals.program_id.as_deref())
+}
+
+fn resolve_signer(
+    globals: &GlobalOpts,
+    cfg: &crate::infra::config::Config,
+) -> Result<Box<dyn Signer>, MsigError> {
+    crate::infra::signer::resolve_signer(
         globals.ledger.as_deref(),
         globals.keypair.as_deref(),
-        globals.program_id.as_deref(),
+        cfg.keypair.as_deref(),
+        cfg.fee_payer.as_deref(),
     )
 }
 
@@ -305,6 +324,9 @@ pub fn run() -> Result<(), MsigError> {
             }
             Ok(Some(Long("keypair"))) => {
                 globals.keypair = Some(parse_value(&mut parser, "--keypair")?)
+            }
+            Ok(Some(Long("fee-payer"))) => {
+                globals.fee_payer = Some(parse_value(&mut parser, "--fee-payer")?)
             }
             Ok(Some(Long("ledger"))) => {
                 let val = parser

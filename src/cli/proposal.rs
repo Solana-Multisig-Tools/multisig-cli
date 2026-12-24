@@ -52,16 +52,18 @@ fn cmd_simulate(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), 
     let cfg = load_config_only(&globals)?;
     let output_mode = crate::output::detect_output_mode(globals.output.as_deref());
     let rpc = crate::infra::rpc::SolanaRpcClient::with_commitment(&cfg.cluster, &cfg.commitment);
-    let signer = crate::infra::signer::resolve_signer(
-        globals.ledger.as_deref(),
-        globals.keypair.as_deref(),
-        cfg.keypair.as_deref(),
-    )?;
+    let signer = super::resolve_signer(&globals, &cfg)?;
     let multisig_pubkey = resolve_multisig_for_read(&globals, &cfg, None)?;
     let index = resolve_proposal_index(&rpc, &proposal_ref, &multisig_pubkey, &cfg)?;
 
-    let plan =
-        proposal::prepare_execute_proposal(&rpc, &multisig_pubkey, index, signer.pubkey(), &cfg)?;
+    let plan = proposal::prepare_execute_proposal(
+        &rpc,
+        &multisig_pubkey,
+        index,
+        signer.pubkey(),
+        signer.payer(),
+        &cfg,
+    )?;
     let watched_accounts: Vec<String> = plan
         .watched_accounts
         .iter()
@@ -73,7 +75,7 @@ fn cmd_simulate(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), 
     let (recent_blockhash, _) = rpc.get_latest_blockhash()?;
     let tx_b64 = crate::application::pipeline::compile_unsigned_legacy_transaction_base64(
         &[plan.instruction],
-        &signer.pubkey(),
+        &signer.payer(),
         &recent_blockhash,
     )?;
     let simulation = rpc.simulate_transaction_with_accounts(&tx_b64, &watched_accounts)?;
@@ -201,11 +203,7 @@ fn cmd_queue(
             proposals.retain(|p| p.status.is_approved());
         }
         QueueMode::NeedsMe => {
-            let signer = crate::infra::signer::resolve_signer(
-                globals.ledger.as_deref(),
-                globals.keypair.as_deref(),
-                cfg.keypair.as_deref(),
-            )?;
+            let signer = super::resolve_signer(&globals, &cfg)?;
             let signer_pubkey = signer.pubkey();
             let info = inspect::fetch_multisig_info(
                 &rpc,

@@ -12,6 +12,7 @@ use crate::output::format_addr;
 
 const COMPUTE_BUDGET_PROGRAM: Pubkey =
     solana_pubkey::pubkey!("ComputeBudget111111111111111111111111111111");
+const LAMPORTS_PER_SIGNATURE: u64 = 5000;
 const MAX_ACCOUNT_KEYS: usize = 256;
 const MAX_SIGNATURES: usize = u8::MAX as usize;
 const MAX_COMPILED_INSTRUCTION_ACCOUNTS: usize = 256;
@@ -191,58 +192,36 @@ fn extra_signer_pubkey(keypair_bytes: &[u8; 64]) -> Result<Pubkey, MsigError> {
     Ok(Pubkey::from(derived_pubkey))
 }
 
-fn validate_signer_order(
+fn sign_message(
     message: &[u8],
-    payer: &Pubkey,
+    signer: &dyn Signer,
     extra_signers: &[Zeroizing<[u8; 64]>],
-) -> Result<Vec<Pubkey>, MsigError> {
-    let required_signers = required_signers_from_message(message)?;
-    let extra_pubkeys = extra_signers
-        .iter()
-        .map(|keypair| extra_signer_pubkey(keypair))
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let expected = 1 + extra_pubkeys.len();
-    if required_signers.len() != expected {
-        return Err(MsigError::Signing(format!(
-            "message requires {} signatures but {} signer(s) were prepared",
-            required_signers.len(),
-            expected
-        )));
-    }
-
-    match required_signers.first() {
-        Some(first) if first == payer => {}
-        Some(first) => {
-            return Err(MsigError::Signing(format!(
-                "fee payer signer mismatch: message expects {first}, signer is {payer}"
-            )));
+) -> Result<Vec<[u8; 64]>, MsigError> {
+    let mut signatures = Vec::new();
+    for key in required_signers_from_message(message)? {
+        if let Some(signature) = signer.sign_as(&key, message)? {
+            signatures.push(
+                signature
+                    .try_into()
+                    .map_err(|_| MsigError::Signing("signature is not 64 bytes".into()))?,
+            );
+            continue;
         }
-        None => {
-            return Err(MsigError::Signing(
-                "message does not require a fee payer signature".into(),
-            ));
-        }
-    }
-
-    for (idx, expected_pubkey) in extra_pubkeys.iter().enumerate() {
-        let signer_idx = idx + 1;
-        match required_signers.get(signer_idx) {
-            Some(actual) if actual == expected_pubkey => {}
-            Some(actual) => {
-                return Err(MsigError::Signing(format!(
-                    "extra signer #{idx} mismatch: message expects {actual}, prepared {expected_pubkey}"
-                )));
-            }
-            None => {
-                return Err(MsigError::Signing(format!(
-                    "message is missing prepared extra signer #{idx}"
-                )));
+        let mut found = None;
+        for keypair in extra_signers {
+            if extra_signer_pubkey(keypair)? == key {
+                found = Some(keypair);
             }
         }
+        let keypair = found.ok_or_else(|| {
+            MsigError::Signing(format!("the transaction needs a signature from {key}"))
+        })?;
+        let secret = <&[u8; 32]>::try_from(&keypair[..32])
+            .map_err(|_| MsigError::Signing("invalid extra signer key".into()))?;
+        let secret = ed25519_dalek::SigningKey::from_bytes(secret);
+        signatures.push(ed25519_dalek::Signer::sign(&secret, message).to_bytes());
     }
-
-    Ok(required_signers)
+    Ok(signatures)
 }
 
 fn build_message(
@@ -392,11 +371,12 @@ pub fn compile_unsigned_legacy_transaction_base64(
 ) -> Result<String, MsigError> {
     let message = compile_legacy_message(instructions, payer, recent_blockhash)?;
     let required_signers = required_signers_from_message(&message)?;
-    let wire = build_unsigned_wire_tx(&message, required_signers.len())?;
+    let wire = wire_transaction(&message, &vec![[0u8; 64]; required_signers.len()])?;
     Ok(base64::engine::general_purpose::STANDARD.encode(wire))
 }
 
-fn build_unsigned_wire_tx(message: &[u8], num_signers: usize) -> Result<Vec<u8>, MsigError> {
+fn wire_transaction(message: &[u8], signatures: &[[u8; 64]]) -> Result<Vec<u8>, MsigError> {
+    let num_signers = signatures.len();
     if num_signers > MAX_SIGNATURES {
         return Err(MsigError::Transaction(format!(
             "transaction has {num_signers} signers; max supported is {MAX_SIGNATURES}"
@@ -404,9 +384,7 @@ fn build_unsigned_wire_tx(message: &[u8], num_signers: usize) -> Result<Vec<u8>,
     }
     let mut wire = Vec::new();
     push_compact_len(&mut wire, num_signers, "signatures")?;
-    for _ in 0..num_signers {
-        wire.extend_from_slice(&[0u8; 64]);
-    }
+    wire.extend_from_slice(signatures.as_flattened());
     wire.extend_from_slice(message);
     Ok(wire)
 }
@@ -448,19 +426,12 @@ fn execute_transaction_inner(
     quiet: bool,
 ) -> Result<Option<String>, MsigError> {
     let description = prepared.description;
-    let payer = signer.pubkey();
-
+    let payer = signer.payer();
     // Phase 1: Simulate
     let (blockhash_b58, _) = rpc.get_latest_blockhash()?;
-    let blockhash_bytes: [u8; 32] = bs58::decode(&blockhash_b58)
-        .into_vec()
-        .map_err(|e| MsigError::Transaction(format!("invalid blockhash: {e}")))?
-        .try_into()
-        .map_err(|_| MsigError::Transaction("blockhash not 32 bytes".into()))?;
-
-    let sim_message = build_message(&prepared.instructions, &payer, &blockhash_bytes)?;
-    let sim_required_signers = required_signers_from_message(&sim_message)?;
-    let sim_wire = build_unsigned_wire_tx(&sim_message, sim_required_signers.len())?;
+    let sim_message = compile_legacy_message(&prepared.instructions, &payer, &blockhash_b58)?;
+    let signature_count = required_signers_from_message(&sim_message)?.len();
+    let sim_wire = wire_transaction(&sim_message, &vec![[0u8; 64]; signature_count])?;
     let sim_b64 = base64::engine::general_purpose::STANDARD.encode(&sim_wire);
 
     let sim_result = rpc.simulate_transaction(&sim_b64)?;
@@ -471,8 +442,8 @@ fn execute_transaction_inner(
                 eprintln!("  {log}");
             }
         }
-        return Err(MsigError::SimulationFailed(format!(
-            "simulation error: {err}"
+        return Err(MsigError::SimulationFailed(explain_failure(
+            rpc, signer, err,
         )));
     }
 
@@ -503,74 +474,41 @@ fn execute_transaction_inner(
     final_instructions.extend(prepared.instructions);
 
     let (blockhash_b58, _) = rpc.get_latest_blockhash()?;
-    let blockhash_bytes: [u8; 32] = bs58::decode(&blockhash_b58)
-        .into_vec()
-        .map_err(|e| MsigError::Transaction(format!("invalid blockhash: {e}")))?
-        .try_into()
-        .map_err(|_| MsigError::Transaction("blockhash not 32 bytes".into()))?;
-
-    let message_bytes = build_message(&final_instructions, &payer, &blockhash_bytes)?;
-    let required_signers = validate_signer_order(&message_bytes, &payer, &prepared.extra_signers)?;
+    let message = compile_legacy_message(&final_instructions, &payer, &blockhash_b58)?;
+    let other_payer = u64::from(payer != signer.pubkey());
+    let estimated_fee = LAMPORTS_PER_SIGNATURE * (1 + other_payer) + units_consumed / 1000;
 
     // Phase 3: Display and confirm before any signer approval.
-    if !quiet || signer.requires_device_review() {
+    let show = !quiet || signer.requires_device_review();
+    if show {
         let summary = build_summary(
             &description,
             &final_instructions,
             &prepared.review_instructions,
-            units_consumed,
+            estimated_fee,
             config.truncate_addresses,
         );
         display_summary(&summary);
-        display_message_hash(&message_bytes);
+        display_signer(signer);
+        display_message_hash(&message);
     }
 
     if dry_run {
-        if !quiet || signer.requires_device_review() {
+        if show {
             eprintln!("Dry run: transaction simulated successfully");
         }
         return Ok(None);
     }
 
-    if !skip_confirm && (!quiet || signer.requires_device_review()) {
-        eprint!("Confirm? [y/N] ");
-        let mut input = String::new();
-        std::io::stdin()
-            .read_line(&mut input)
-            .map_err(MsigError::Io)?;
-        let trimmed = input.trim().to_lowercase();
-        if trimmed != "y" && trimmed != "yes" {
-            return Err(MsigError::Cancelled);
-        }
+    if !skip_confirm && show {
+        confirm()?;
     }
 
     // Phase 4: Sign
-    let sig_bytes = signer.sign(&message_bytes)?;
-    let sig_bytes_arr: [u8; 64] = sig_bytes
-        .try_into()
-        .map_err(|_| MsigError::Signing("signature is not 64 bytes".into()))?;
-
-    let mut extra_sigs: Vec<[u8; 64]> = Vec::new();
-    for keypair_bytes in &prepared.extra_signers {
-        let secret_arr = <&[u8; 32]>::try_from(&keypair_bytes[..32])
-            .map_err(|_| MsigError::Signing("invalid extra signer key".into()))?;
-        let secret = ed25519_dalek::SigningKey::from_bytes(secret_arr);
-        let sig: ed25519_dalek::Signature = ed25519_dalek::Signer::sign(&secret, &message_bytes);
-        extra_sigs.push(sig.to_bytes());
-    }
+    let signatures = sign_message(&message, signer, &prepared.extra_signers)?;
 
     // Phase 5: Wire format
-    let total_sigs = required_signers.len();
-    let mut wire_tx = Vec::new();
-    {
-        push_compact_len(&mut wire_tx, total_sigs, "signatures")?;
-    }
-    wire_tx.extend_from_slice(&sig_bytes_arr);
-    for sig in &extra_sigs {
-        wire_tx.extend_from_slice(sig);
-    }
-    wire_tx.extend_from_slice(&message_bytes);
-
+    let wire_tx = wire_transaction(&message, &signatures)?;
     let tx_base64 = base64::engine::general_purpose::STANDARD.encode(&wire_tx);
 
     // Phase 6: Send and confirm
@@ -633,11 +571,48 @@ fn execute_transaction_inner(
     }
 }
 
+fn confirm() -> Result<(), MsigError> {
+    eprint!("Confirm? [y/N] ");
+    let mut input = String::new();
+    std::io::stdin()
+        .read_line(&mut input)
+        .map_err(MsigError::Io)?;
+    match input.trim().to_lowercase().as_str() {
+        "y" | "yes" => Ok(()),
+        _ => Err(MsigError::Cancelled),
+    }
+}
+
+fn display_signer(signer: &dyn Signer) {
+    if signer.payer() == signer.pubkey() {
+        return;
+    }
+    eprintln!("  Signing as: {}", signer.pubkey());
+    eprintln!("  Fee payer:  {}", signer.payer());
+    eprintln!();
+}
+
+/// Names an empty fee payer, which the runtime's errors do not.
+fn explain_failure(rpc: &dyn RpcProvider, signer: &dyn Signer, err: &serde_json::Value) -> String {
+    const LOW_BALANCE: u64 = 10_000_000;
+    let reason = format!("simulation error: {err}");
+    let payer = signer.payer();
+    if payer == signer.pubkey() {
+        return reason;
+    }
+    match rpc.get_account_info(&payer.to_string()) {
+        Ok(account) if account.as_ref().map_or(0, |a| a.lamports) < LOW_BALANCE => {
+            format!("{reason}. Your fee payer is low on SOL. Send some to {payer}")
+        }
+        _ => reason,
+    }
+}
+
 fn build_summary(
     description: &str,
     ixs: &[Instruction],
     review_ixs: &[Instruction],
-    units_consumed: u64,
+    estimated_fee: u64,
     truncate: bool,
 ) -> TransactionSummary {
     let instructions = ixs
@@ -649,7 +624,6 @@ fn build_summary(
         .map(|ix| build_instruction_display(ix, truncate))
         .collect();
 
-    let estimated_fee = 5000 + units_consumed / 1000;
     TransactionSummary {
         description: description.to_string(),
         instructions,

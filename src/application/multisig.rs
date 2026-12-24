@@ -166,7 +166,7 @@ fn create_multisig_inner(
     quiet: bool,
 ) -> Result<MultisigCreateResult, MsigError> {
     let program_id = config.program_id;
-    let creator = signer.pubkey();
+    let creator = signer.payer();
 
     // Fetch programConfig and treasury
     let (config_pda, _) = pda::program_config_pda(&program_id);

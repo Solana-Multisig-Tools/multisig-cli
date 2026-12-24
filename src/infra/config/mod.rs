@@ -9,6 +9,7 @@ use std::collections::HashMap;
 pub struct GlobalFlags {
     pub cluster: Option<String>,
     pub keypair: Option<String>,
+    pub fee_payer: Option<String>,
     pub multisig: Option<String>,
     pub commitment: Option<String>,
     pub vault_index: Option<u8>,
@@ -21,6 +22,7 @@ pub struct GlobalFlags {
 pub struct Config {
     pub cluster: String,
     pub keypair: Option<String>,
+    pub fee_payer: Option<String>,
     pub multisig: Option<String>,
     pub commitment: String,
     pub vault_index: u8,
@@ -36,6 +38,7 @@ impl Default for Config {
         Self {
             cluster: "https://api.mainnet-beta.solana.com".to_string(),
             keypair: None,
+            fee_payer: None,
             multisig: None,
             commitment: "confirmed".to_string(),
             vault_index: 0,
@@ -75,6 +78,9 @@ pub fn load_config(global_flags: &GlobalFlags) -> Result<Config, MsigError> {
     if let Ok(val) = std::env::var("MSIG_KEYPAIR") {
         config.keypair = Some(val);
     }
+    if let Ok(val) = std::env::var("MSIG_FEE_PAYER") {
+        config.fee_payer = Some(val);
+    }
     if let Ok(val) = std::env::var("MSIG_MULTISIG") {
         config.multisig = Some(val);
     }
@@ -99,6 +105,9 @@ pub fn load_config(global_flags: &GlobalFlags) -> Result<Config, MsigError> {
     }
     if let Some(ref val) = global_flags.keypair {
         config.keypair = Some(val.clone());
+    }
+    if let Some(ref val) = global_flags.fee_payer {
+        config.fee_payer = Some(val.clone());
     }
     if let Some(ref val) = global_flags.multisig {
         config.multisig = Some(val.clone());
@@ -131,6 +140,9 @@ fn apply_file_config(config: &mut Config, file_cfg: &file::ConfigFile) -> Result
     }
     if let Some(ref v) = file_cfg.default.keypair {
         config.keypair = Some(v.clone());
+    }
+    if let Some(ref v) = file_cfg.default.fee_payer {
+        config.fee_payer = Some(v.clone());
     }
     if let Some(ref v) = file_cfg.default.multisig {
         config.multisig = Some(v.clone());
@@ -196,6 +208,12 @@ fn apply_project_file_config_with_trust(
     if file_cfg.default.keypair.is_some() {
         return Err(MsigError::Config(format!(
             "refusing to auto-load default.keypair from {}. Set it in user config, MSIG_KEYPAIR, --keypair, or explicitly trust this project with MSIG_TRUST_PROJECT_CONFIG=1.",
+            path.display()
+        )));
+    }
+    if file_cfg.default.fee_payer.is_some() {
+        return Err(MsigError::Config(format!(
+            "refusing to auto-load default.fee_payer from {}. Set it in user config, MSIG_FEE_PAYER, --fee-payer, or explicitly trust this project with MSIG_TRUST_PROJECT_CONFIG=1.",
             path.display()
         )));
     }

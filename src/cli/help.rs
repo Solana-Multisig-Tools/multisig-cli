@@ -18,6 +18,9 @@ pub fn print_help() {
     println!("GLOBAL OPTIONS:");
     println!("  --cluster <URL|MONIKER>   RPC endpoint (devnet, mainnet, or URL)");
     println!("  --keypair <FILE>          Path to keypair JSON");
+    println!(
+        "  --fee-payer <FILE>        Keypair file or usb://ledger that pays instead of the signer"
+    );
     println!("  --ledger [N]              Use Ledger hardware wallet");
     println!("  --multisig <ADDR>         Multisig address");
     println!("  --vault-index <N>         Vault index (default: 0)");

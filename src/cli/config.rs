@@ -23,6 +23,7 @@ fn cmd_show(globals: GlobalOpts) -> Result<(), MsigError> {
             let json = serde_json::json!({
                 "cluster": cfg.cluster,
                 "keypair": cfg.keypair,
+                "fee_payer": cfg.fee_payer,
                 "multisig": cfg.multisig,
                 "commitment": cfg.commitment,
                 "vault_index": cfg.vault_index,
@@ -44,6 +45,9 @@ fn cmd_show(globals: GlobalOpts) -> Result<(), MsigError> {
                 "  keypair:            {}",
                 cfg.keypair.as_deref().unwrap_or("(none)")
             );
+            if let Some(fee_payer) = &cfg.fee_payer {
+                println!("  fee_payer:          {fee_payer}");
+            }
             println!(
                 "  multisig:           {}",
                 cfg.multisig.as_deref().unwrap_or("(none)")
@@ -107,6 +111,7 @@ struct DoctorConfig {
     cluster_kind: String,
     commitment: String,
     keypair: Option<String>,
+    fee_payer: Option<String>,
     ledger: bool,
     multisig: Option<String>,
     vault_index: u8,
@@ -298,6 +303,7 @@ fn cmd_doctor(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Ms
             cluster_kind: cluster_kind.to_string(),
             commitment: cfg.commitment,
             keypair: cfg.keypair,
+            fee_payer: cfg.fee_payer,
             ledger,
             multisig: cfg.multisig,
             vault_index: cfg.vault_index,

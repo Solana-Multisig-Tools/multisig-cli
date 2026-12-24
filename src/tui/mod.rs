@@ -271,8 +271,12 @@ fn run_proposal_action(
     action: ProposalAction,
     dry_run: bool,
 ) -> Result<Option<String>, MsigError> {
-    let signer =
-        crate::infra::signer::resolve_signer(ledger.as_deref(), None, config.keypair.as_deref())?;
+    let signer = crate::infra::signer::resolve_signer(
+        ledger.as_deref(),
+        None,
+        config.keypair.as_deref(),
+        config.fee_payer.as_deref(),
+    )?;
     let multisig: solana_pubkey::Pubkey = multisig
         .parse()
         .map_err(|_| MsigError::Usage("invalid multisig address".into()))?;
@@ -333,8 +337,12 @@ fn create_sol_transfer(
     vault_index: u8,
     dry_run: bool,
 ) -> Result<Option<String>, MsigError> {
-    let signer =
-        crate::infra::signer::resolve_signer(ledger.as_deref(), None, config.keypair.as_deref())?;
+    let signer = crate::infra::signer::resolve_signer(
+        ledger.as_deref(),
+        None,
+        config.keypair.as_deref(),
+        config.fee_payer.as_deref(),
+    )?;
     let multisig: solana_pubkey::Pubkey = multisig
         .parse()
         .map_err(|_| MsigError::Usage("invalid multisig address".into()))?;

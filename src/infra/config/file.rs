@@ -18,6 +18,7 @@ pub struct ConfigFile {
 pub struct DefaultSection {
     pub cluster: Option<String>,
     pub keypair: Option<String>,
+    pub fee_payer: Option<String>,
     pub multisig: Option<String>,
     pub commitment: Option<String>,
     pub vault_index: Option<u8>,
@@ -130,6 +131,9 @@ fn interpolate_config(cfg: &mut ConfigFile) {
     if let Some(ref mut v) = cfg.default.keypair {
         *v = interpolate_env(v);
     }
+    if let Some(ref mut v) = cfg.default.fee_payer {
+        *v = interpolate_env(v);
+    }
     if let Some(ref mut v) = cfg.default.multisig {
         *v = interpolate_env(v);
     }
@@ -205,6 +209,7 @@ pub fn save_config_value(key: &str, value: &str) -> Result<(), MsigError> {
     match key {
         "cluster" | "default.cluster" => cfg.default.cluster = Some(value.to_string()),
         "keypair" | "default.keypair" => cfg.default.keypair = Some(value.to_string()),
+        "fee_payer" | "default.fee_payer" => cfg.default.fee_payer = Some(value.to_string()),
         "multisig" | "default.multisig" => cfg.default.multisig = Some(value.to_string()),
         "commitment" | "default.commitment" => cfg.default.commitment = Some(value.to_string()),
         "priority_fee" | "default.priority_fee" => {
@@ -379,6 +384,9 @@ pub fn apply_profile(config: &mut super::Config, profile_name: &str) -> Result<(
         }
         if let Some(v) = section.get("keypair").and_then(|v| v.as_str()) {
             config.keypair = Some(v.to_string());
+        }
+        if let Some(v) = section.get("fee_payer").and_then(|v| v.as_str()) {
+            config.fee_payer = Some(v.to_string());
         }
         if let Some(v) = section.get("multisig").and_then(|v| v.as_str()) {
             config.multisig = Some(v.to_string());

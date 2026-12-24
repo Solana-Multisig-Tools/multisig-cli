@@ -50,11 +50,13 @@ fn build_bpf_upgrade_instruction(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn build_program_upgrade_vault_transaction_create_instruction(
     program_id: Pubkey,
     multisig: Pubkey,
     transaction: Pubkey,
     creator: Pubkey,
+    rent_payer: Pubkey,
     vault_index: u8,
     transaction_message: &[u8],
     memo: Option<&str>,
@@ -73,7 +75,7 @@ pub(crate) fn build_program_upgrade_vault_transaction_create_instruction(
             AccountMeta::new(multisig, false),
             AccountMeta::new(transaction, false),
             AccountMeta::new_readonly(creator, true),
-            AccountMeta::new(creator, true),
+            AccountMeta::new(rent_payer, true),
             AccountMeta::new_readonly(SYSTEM_PROGRAM, false),
         ],
         data,
@@ -145,6 +147,7 @@ pub fn create_program_upgrade_proposal(
         *multisig_addr,
         transaction_pubkey,
         creator,
+        signer.payer(),
         vault_index,
         &inner_msg,
         memo,
@@ -155,6 +158,7 @@ pub fn create_program_upgrade_proposal(
         *multisig_addr,
         proposal_pubkey,
         creator,
+        signer.payer(),
         next_index,
         true,
     ));
@@ -205,6 +209,7 @@ mod tests {
             multisig,
             transaction,
             creator,
+            creator,
             0,
             &inner_msg,
             None,
@@ -214,6 +219,7 @@ mod tests {
             program_id,
             multisig,
             transaction,
+            creator,
             creator,
             0,
             &inner_msg,

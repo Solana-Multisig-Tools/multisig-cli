@@ -576,11 +576,7 @@ fn cmd_export(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Ms
     let index = index.ok_or_else(|| MsigError::Usage("proposal index is required".into()))?;
 
     let cfg = load_config_only(&globals)?;
-    let signer = crate::infra::signer::resolve_signer(
-        globals.ledger.as_deref(),
-        globals.keypair.as_deref(),
-        cfg.keypair.as_deref(),
-    )?;
+    let signer = super::resolve_signer(&globals, &cfg)?;
     let member = signer.pubkey();
 
     let multisig_addr_str = globals
@@ -607,6 +603,7 @@ fn cmd_export(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Ms
         &ms_pubkey,
         index,
         member,
+        signer.payer(),
         action,
         globals.memo.as_deref(),
     )?;
@@ -658,12 +655,14 @@ struct OfflineExportBuild {
     recent_blockhash: String,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_offline_export(
     rpc: &crate::infra::rpc::SolanaRpcClient,
     cfg: &crate::infra::config::Config,
     multisig: &Pubkey,
     index: u64,
     member: Pubkey,
+    payer: Pubkey,
     action: OfflineAction,
     memo: Option<&str>,
 ) -> Result<OfflineExportBuild, MsigError> {
@@ -737,6 +736,7 @@ fn build_offline_export(
             tx_addr,
             tx_account,
             member,
+            payer,
             index,
             &proposal,
             cfg,
@@ -746,7 +746,7 @@ fn build_offline_export(
     let (recent_blockhash, _) = rpc.get_latest_blockhash()?;
     let message_bytes = crate::application::pipeline::compile_legacy_message(
         std::slice::from_ref(&instruction),
-        &member,
+        &payer,
         &recent_blockhash,
     )?;
     let summary = offline::message_summary(&message_bytes)?;
@@ -845,6 +845,7 @@ fn build_execute_instruction(
     transaction: Pubkey,
     tx_account: &crate::infra::rpc::AccountData,
     executor: Pubkey,
+    rent_payer: Pubkey,
     index: u64,
     proposal_account: &crate::infra::accounts::proposal::ProposalAccount,
     cfg: &crate::infra::config::Config,
@@ -893,7 +894,7 @@ fn build_execute_instruction(
             AccountMeta::new_readonly(executor, true),
             AccountMeta::new(proposal, false),
             AccountMeta::new_readonly(transaction, false),
-            AccountMeta::new(executor, true),
+            AccountMeta::new(rent_payer, true),
             AccountMeta::new_readonly(system_program, false),
         ];
         (data, accts)
@@ -1282,11 +1283,7 @@ fn cmd_import(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Ms
     eprintln!("===========================");
 
     if do_sign {
-        let signer = crate::infra::signer::resolve_signer(
-            globals.ledger.as_deref(),
-            globals.keypair.as_deref(),
-            cfg.keypair.as_deref(),
-        )?;
+        let signer = super::resolve_signer(&globals, &cfg)?;
 
         let sig_bytes = signer.sign(&message_bytes)?;
         offline::add_verified_signature(&mut file, signer.pubkey(), &sig_bytes)?;

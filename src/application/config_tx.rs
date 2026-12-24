@@ -69,6 +69,7 @@ pub(crate) fn build_config_transaction_create_instruction(
     multisig: Pubkey,
     transaction: Pubkey,
     creator: Pubkey,
+    rent_payer: Pubkey,
     action: ConfigTransactionAction,
     memo: Option<&str>,
 ) -> Result<Instruction, MsigError> {
@@ -137,7 +138,7 @@ pub(crate) fn build_config_transaction_create_instruction(
             AccountMeta::new(multisig, false),
             AccountMeta::new(transaction, false),
             AccountMeta::new_readonly(creator, true),
-            AccountMeta::new(creator, true),
+            AccountMeta::new(rent_payer, true),
             AccountMeta::new_readonly(SYSTEM_PROGRAM, false),
         ],
         data,
@@ -239,6 +240,7 @@ pub fn create_member_proposal(
         *multisig_addr,
         transaction_pubkey,
         creator,
+        signer.payer(),
         action,
         memo,
     )?);
@@ -248,6 +250,7 @@ pub fn create_member_proposal(
         *multisig_addr,
         proposal_pubkey,
         creator,
+        signer.payer(),
         next_index,
         true,
     ));
@@ -338,6 +341,7 @@ pub fn create_set_rent_collector_proposal(
             *multisig_addr,
             transaction_pubkey,
             creator,
+            signer.payer(),
             ConfigTransactionAction::SetRentCollector {
                 new_rent_collector: rent_collector_pubkey,
             },
@@ -348,6 +352,7 @@ pub fn create_set_rent_collector_proposal(
             *multisig_addr,
             proposal_pubkey,
             creator,
+            signer.payer(),
             next_index,
             true,
         ),
@@ -430,6 +435,7 @@ fn create_config_action_proposal(
             *multisig_addr,
             transaction_pubkey,
             creator,
+            signer.payer(),
             action,
             memo,
         )?,
@@ -438,6 +444,7 @@ fn create_config_action_proposal(
             *multisig_addr,
             proposal_pubkey,
             creator,
+            signer.payer(),
             next_index,
             true,
         ),
@@ -746,6 +753,7 @@ mod tests {
             multisig,
             transaction,
             creator,
+            creator,
             ConfigTransactionAction::ChangeThreshold { new_threshold: 3 },
             None,
         )
@@ -754,6 +762,7 @@ mod tests {
             program_id,
             multisig,
             transaction,
+            creator,
             creator,
             ConfigTransactionAction::ChangeThreshold { new_threshold: 3 },
             Some(memo),
@@ -780,6 +789,7 @@ mod tests {
             multisig,
             transaction,
             creator,
+            creator,
             ConfigTransactionAction::SetRentCollector {
                 new_rent_collector: rc,
             },
@@ -790,6 +800,7 @@ mod tests {
             program_id,
             multisig,
             transaction,
+            creator,
             creator,
             ConfigTransactionAction::SetRentCollector {
                 new_rent_collector: rc,
