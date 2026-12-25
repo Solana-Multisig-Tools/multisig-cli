@@ -228,6 +228,8 @@ mkdir -p "${HOME}"
 refuses "needs a fee payer. Run 'msig key create'" --keypair "${work}/mldsa44.json" proposal approve 1
 payer="$(msig --output json key create --scheme mldsa44 2>phrase.log | jq -r .fee_payer)"
 ! grep -q "Recovery phrase:" phrase.log || fail "a recovery phrase went to a log"
+msig --output json key create --outfile shown.json --show-phrase 2>&1 >/dev/null | grep -q "Recovery phrase:" \
+  || fail "--show-phrase did not show the phrase"
 [[ "$(solana-keygen pubkey)" == "${payer}" ]] || fail "it did not create a wallet to pay for the key"
 solana -u "${url}" airdrop 100 "${payer}" >/dev/null
 member="$(jq -r .address "${HOME}/.config/msig/key.json")"
@@ -250,8 +252,14 @@ rm .msig.toml
 refuses "can't pay fees" --keypair mldsa44.json --fee-payer falcon512.json proposal approve 1
 refuses "can't pay fees" --fee-payer mldsa44.json key create --outfile other.json --scheme falcon512
 [[ ! -e other.json ]] || fail "it made a key that nothing can pay for"
+refuses "is the wallet that pays the fees" --fee-payer payer.json key create --scheme falcon512 --outfile payer.json --force
+solana-keygen pubkey payer.json >/dev/null || fail "--force replaced the wallet that pays"
 [[ "$(msig --fee-payer missing.json --output json config preflight | jq .summary.ready)" == false ]] \
   || fail "preflight is ready without its fee payer"
+[[ "$(HOME="${work}/nobody" XDG_CONFIG_HOME="${work}/nobody/.config" msig --keypair mldsa44.json --output json config preflight | jq .summary.ready)" == false ]] \
+  || fail "preflight is ready with a post-quantum key that nothing pays for"
+[[ "$(msig --keypair mldsa44.json --fee-payer payer.json --output json config preflight | jq .summary.ready)" == true ]] \
+  || fail "preflight is not ready with a post-quantum key and its fee payer"
 made=0 racers=()
 for _ in 1 2 3 4; do
   msig key create --outfile race.json >/dev/null 2>&1 &

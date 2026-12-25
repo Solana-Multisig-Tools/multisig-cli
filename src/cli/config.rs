@@ -216,11 +216,19 @@ fn cmd_doctor(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Ms
         ),
     }
 
-    if let Some(payer) = cfg.fee_payer.as_deref() {
-        match crate::infra::signer::resolve_fee_payer(payer) {
-            Ok(_) => push_check(&mut checks, "ok", "fee-payer", format!("{payer} can pay")),
-            Err(e) => push_check(&mut checks, "error", "fee-payer", e.to_string()),
-        }
+    // A post-quantum key needs a wallet to pay, named or not. A missing keypair
+    // is reported above, and a Ledger member is not opened here.
+    let payer = cfg.fee_payer.as_deref();
+    let keypair = cfg.keypair.as_deref();
+    let can_pay = match keypair.filter(|path| !ledger && std::path::Path::new(path).exists()) {
+        Some(_) => crate::infra::signer::resolve_signer(None, None, keypair, payer).map(drop),
+        None => payer.map_or(Ok(()), |payer| {
+            crate::infra::signer::resolve_fee_payer(payer).map(drop)
+        }),
+    };
+    match can_pay {
+        Ok(()) => push_check(&mut checks, "ok", "fee-payer", "the fee payer can pay"),
+        Err(e) => push_check(&mut checks, "error", "fee-payer", e.to_string()),
     }
 
     if cfg.multisig.is_some() {

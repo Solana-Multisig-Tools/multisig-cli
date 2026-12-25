@@ -99,7 +99,7 @@ pub fn print_resource_help(resource: &str) {
         }
         "key" => {
             println!("msig key — Create a key to sign with\n");
-            println!("  msig key create [--scheme <SCHEME>] [--outfile <FILE>] [--force]");
+            println!("  msig key create [--scheme <SCHEME>] [--outfile <FILE>] [--force] [--show-phrase]");
             println!();
             println!("  SCHEME:");
             println!(
@@ -117,6 +117,9 @@ pub fn print_resource_help(resource: &str) {
             println!(
                 "  one is created too. Use --fee-payer <FILE> for another wallet, or a Ledger."
             );
+            println!();
+            println!("  A new wallet's recovery phrase is shown once. With JSON output it goes to stderr,");
+            println!("  and only if that is a terminal or you pass --show-phrase.");
         }
         "transfer" => {
             println!("msig transfer — Create transfer proposals\n");

@@ -215,18 +215,28 @@ fn save_key_file(path: &str, contents: &[u8], save: Save) -> Result<(), MsigErro
                 MsigError::Io(e)
             })
     };
+    let file = Path::new(path);
+    let dir = match file.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    };
     if save == Save::New {
-        if let Some(dir) = Path::new(path).parent() {
-            std::fs::create_dir_all(dir).map_err(MsigError::Io)?;
-        }
-        return create(Path::new(path));
+        std::fs::create_dir_all(dir).map_err(MsigError::Io)?;
+        create(file)?;
+    } else {
+        let temp = PathBuf::from(format!("{path}.{}.tmp", std::process::id()));
+        create(&temp)?;
+        std::fs::rename(&temp, file).map_err(|e| {
+            let _ = std::fs::remove_file(&temp);
+            MsigError::Io(e)
+        })?;
     }
-    let temp = PathBuf::from(format!("{path}.{}.tmp", std::process::id()));
-    create(&temp)?;
-    std::fs::rename(&temp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&temp);
-        MsigError::Io(e)
-    })
+    // The file's name lives in the directory, which a crash can lose too.
+    #[cfg(unix)]
+    std::fs::File::open(dir)
+        .and_then(|dir| dir.sync_all())
+        .map_err(MsigError::Io)?;
+    Ok(())
 }
 
 fn resolve_member(
@@ -298,4 +308,45 @@ fn resolve_keypair_value(value: &str) -> Result<Box<dyn Signer>, MsigError> {
     }
     let signer = keypair::KeypairSigner::from_json(&contents, &expanded)?;
     Ok(Box::new(signer))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fixed {
+        device: bool,
+    }
+
+    impl Signer for Fixed {
+        fn pubkey(&self) -> Pubkey {
+            Pubkey::from([7; 32])
+        }
+
+        fn sign(&self, _: &[u8]) -> Result<Vec<u8>, MsigError> {
+            Ok(vec![u8::from(self.device); 64])
+        }
+
+        fn requires_device_review(&self) -> bool {
+            self.device
+        }
+    }
+
+    /// The attack: a fee payer file that holds the Ledger member's key signs in
+    /// its place, so the device never shows the transaction.
+    #[test]
+    fn a_file_cannot_sign_in_place_of_a_device_with_the_same_key() {
+        let key = Pubkey::from([7; 32]);
+        for device_is_member in [true, false] {
+            let both = PaidBy {
+                signer: Box::new(Fixed {
+                    device: device_is_member,
+                }),
+                payer: Box::new(Fixed {
+                    device: !device_is_member,
+                }),
+            };
+            assert!(matches!(both.sign_as(&key, b""), Ok(Some(s)) if s == [1; 64]));
+        }
+    }
 }

@@ -7,7 +7,8 @@ use crate::infra::signer::keypair::{create_wallet, KeypairSigner};
 use crate::infra::signer::vector::{Scheme, VectorSigner};
 use crate::infra::signer::{resolve_fee_payer, Save, Signer};
 
-const USAGE: &str = "Usage: msig key create [--scheme <SCHEME>] [--outfile <FILE>] [--force]";
+const USAGE: &str =
+    "Usage: msig key create [--scheme <SCHEME>] [--outfile <FILE>] [--force] [--show-phrase]";
 
 pub fn run(globals: GlobalOpts, mut parser: lexopt::Parser) -> Result<(), MsigError> {
     let verb = next_verb(&mut parser, "key")?;
@@ -22,11 +23,13 @@ fn cmd_create(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Ms
     let mut outfile: Option<String> = None;
     let mut scheme: Option<Scheme> = None;
     let mut force = false;
+    let mut show_phrase = false;
     while let Some(arg) = parser.next().map_err(|e| MsigError::Usage(e.to_string()))? {
         match arg {
             Long("scheme") => scheme = parse_scheme(&parse_value(parser, "--scheme")?)?,
             Short('o') | Long("outfile") => outfile = Some(parse_value(parser, "--outfile")?),
             Short('f') | Long("force") => force = true,
+            Long("show-phrase") => show_phrase = true,
             Short('h') | Long("help") => {
                 super::help::print_resource_help("key");
                 return Ok(());
@@ -77,6 +80,12 @@ fn cmd_create(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Ms
         return Ok(());
     }
 
+    let pays = cfg.fee_payer.clone().or(wallet.clone());
+    if scheme.is_some() && pays.as_deref().map(absolute) == Some(absolute(&file)) {
+        return Err(MsigError::Usage(format!(
+            "{file} is the wallet that pays the fees, and a post-quantum key can't. Choose another --outfile"
+        )));
+    }
     let fee_payer = match (scheme, &cfg.fee_payer, wallet) {
         (None, _, _) => None,
         (Some(_), Some(payer), _) => Some(resolve_fee_payer(payer)?.pubkey()),
@@ -88,7 +97,7 @@ fn cmd_create(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Ms
             if !json {
                 println!("Created a Solana wallet in {wallet}, to pay fees");
             }
-            print_phrase(&phrase, json);
+            print_phrase(&phrase, json, show_phrase);
             Some(address)
         }
         (Some(_), None, None) => return Err(MsigError::Usage(USAGE.into())),
@@ -101,6 +110,16 @@ fn cmd_create(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Ms
         Some(scheme) => (VectorSigner::create(scheme, &file, save)?.pubkey(), None),
     };
     let key_file = absolute(&file);
+    // Before anything else can fail: the phrase cannot be shown again.
+    if !json {
+        let title = scheme.map_or("Solana wallet".into(), Scheme::title);
+        println!("Created a {title} in {key_file}");
+    }
+    match &phrase {
+        Some(phrase) => print_phrase(phrase, json, show_phrase),
+        None if !json => println!("There is no recovery phrase, so keep a backup of that file.\n"),
+        None => {}
+    }
     let named_payer = globals.fee_payer.as_deref().filter(|_| scheme.is_some());
     let settings: Vec<_> = [("keypair", Some(&*file)), ("fee_payer", named_payer)]
         .into_iter()
@@ -114,21 +133,12 @@ fn cmd_create(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Ms
     }
 
     if json {
-        if let Some(phrase) = &phrase {
-            print_phrase(phrase, json);
-        }
         crate::output::json::print_json(&serde_json::json!({
             "address": address.to_string(),
             "key_file": key_file,
             "fee_payer": fee_payer.unwrap_or(address).to_string(),
         }));
         return Ok(());
-    }
-    let title = scheme.map_or("Solana wallet".into(), Scheme::title);
-    println!("Created a {title} in {key_file}");
-    match &phrase {
-        Some(phrase) => print_phrase(phrase, json),
-        None => println!("There is no recovery phrase, so keep a backup of that file.\n"),
     }
     match (scheme, fee_payer) {
         (Some(scheme), Some(fee_payer)) => {
@@ -184,16 +194,16 @@ fn parse_scheme(value: &str) -> Result<Option<Scheme>, MsigError> {
     }
 }
 
-/// Shown only once. Beside JSON it goes to stderr, and only to a terminal: a job
-/// that keeps its logs would keep the wallet with them.
-fn print_phrase(phrase: &str, json: bool) {
+/// Shown only once. Beside JSON it goes to stderr, and only to a terminal or with
+/// `--show-phrase`: a job that keeps its logs would keep the wallet with them.
+fn print_phrase(phrase: &str, json: bool, show: bool) {
     use std::io::IsTerminal;
     const KEEP: &str = "Write it down and keep it secret: it restores this wallet.";
     if !json {
         println!("Recovery phrase: {phrase}\n{KEEP}\n");
-    } else if std::io::stderr().is_terminal() {
+    } else if show || std::io::stderr().is_terminal() {
         eprintln!("Recovery phrase: {phrase}\n{KEEP}\n");
     } else {
-        eprintln!("The recovery phrase is not shown, since this is not a terminal. Keep a backup of the key file.\n");
+        eprintln!("The recovery phrase is not shown, since this is not a terminal. Keep a backup of the key file, or ask for the phrase with --show-phrase.\n");
     }
 }
