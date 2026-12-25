@@ -25,11 +25,13 @@ const ATA_PROGRAM: Pubkey = solana_pubkey::pubkey!("ATokenGPvbdGVxr1b2hvZbsiqW5x
 
 const VAULT_TX_CREATE_DISC: [u8; 8] = [0x30, 0xfa, 0x4e, 0xa8, 0xd0, 0xe2, 0xda, 0xd3];
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn build_vault_transaction_create_instruction(
     program_id: Pubkey,
     multisig: Pubkey,
     transaction: Pubkey,
     creator: Pubkey,
+    rent_payer: Pubkey,
     vault_index: u8,
     transaction_message: &[u8],
     memo: Option<&str>,
@@ -48,7 +50,7 @@ pub(crate) fn build_vault_transaction_create_instruction(
             AccountMeta::new(multisig, false),
             AccountMeta::new(transaction, false),
             AccountMeta::new_readonly(creator, true),
-            AccountMeta::new(creator, true),
+            AccountMeta::new(rent_payer, true),
             AccountMeta::new_readonly(SYSTEM_PROGRAM, false),
         ],
         data,
@@ -231,6 +233,7 @@ fn create_transfer_proposal_inner(
         *multisig_addr,
         transaction_pubkey,
         creator,
+        signer.payer(),
         vault_index,
         &inner_msg,
         memo,
@@ -241,6 +244,7 @@ fn create_transfer_proposal_inner(
         *multisig_addr,
         proposal_pubkey,
         creator,
+        signer.payer(),
         next_index,
         true,
     ));
@@ -365,6 +369,7 @@ mod tests {
             multisig,
             transaction,
             creator,
+            creator,
             0,
             &message,
             None,
@@ -374,6 +379,7 @@ mod tests {
             program_id,
             multisig,
             transaction,
+            creator,
             creator,
             0,
             &message,

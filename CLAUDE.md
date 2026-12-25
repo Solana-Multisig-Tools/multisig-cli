@@ -24,4 +24,4 @@
 ## Dependencies
 - Granular Solana crates (NOT solana-sdk)
 - Minimal dependency tree
-- TUI and Ledger support are feature-gated
+- TUI, Ledger, and Vector support are feature-gated

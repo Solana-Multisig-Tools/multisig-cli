@@ -168,7 +168,7 @@ Artifacts and SHA-256 checksums are written to:
 target/release-dry-run/
 ```
 
-Release artifacts are built with the `ledger` feature only. The experimental TUI feature is compiled and tested in CI, but is not included in release binaries.
+Release artifacts are built with the `ledger` and `vector` features only. The experimental TUI feature is compiled and tested in CI, but is not included in release binaries.
 
 ## Testing
 
@@ -177,6 +177,7 @@ cargo test --locked
 cargo test --locked --no-default-features
 cargo test --locked --all-features
 cargo test --locked --no-default-features --features ledger
+cargo test --locked --no-default-features --features vector
 cargo test --locked --no-default-features --features tui
 ```
 

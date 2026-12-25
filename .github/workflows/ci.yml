@@ -64,6 +64,9 @@ jobs:
       - name: Test ledger-only feature set
         run: cargo test --locked --no-default-features --features ledger
 
+      - name: Test vector-only feature set
+        run: cargo test --locked --no-default-features --features vector
+
       - name: Test tui-only feature set
         run: cargo test --locked --no-default-features --features tui
 

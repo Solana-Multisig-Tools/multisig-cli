@@ -160,7 +160,7 @@ jobs:
         run: cargo fetch --locked
 
       - name: Build binary
-        run: cargo build --release --locked --no-default-features --features ledger --target ${{ matrix.target }}
+        run: cargo build --release --locked --no-default-features --features ledger,vector --target ${{ matrix.target }}
 
       - name: Assemble artifact
         shell: bash

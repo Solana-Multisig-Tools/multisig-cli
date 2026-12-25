@@ -23,6 +23,7 @@ fn cmd_show(globals: GlobalOpts) -> Result<(), MsigError> {
             let json = serde_json::json!({
                 "cluster": cfg.cluster,
                 "keypair": cfg.keypair,
+                "fee_payer": cfg.fee_payer,
                 "multisig": cfg.multisig,
                 "commitment": cfg.commitment,
                 "vault_index": cfg.vault_index,
@@ -44,6 +45,9 @@ fn cmd_show(globals: GlobalOpts) -> Result<(), MsigError> {
                 "  keypair:            {}",
                 cfg.keypair.as_deref().unwrap_or("(none)")
             );
+            if let Some(fee_payer) = &cfg.fee_payer {
+                println!("  fee_payer:          {fee_payer}");
+            }
             println!(
                 "  multisig:           {}",
                 cfg.multisig.as_deref().unwrap_or("(none)")
@@ -107,6 +111,7 @@ struct DoctorConfig {
     cluster_kind: String,
     commitment: String,
     keypair: Option<String>,
+    fee_payer: Option<String>,
     ledger: bool,
     multisig: Option<String>,
     vault_index: u8,
@@ -211,6 +216,21 @@ fn cmd_doctor(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Ms
         ),
     }
 
+    // A post-quantum key needs a wallet to pay, named or not. A missing keypair
+    // is reported above, and a Ledger member is not opened here.
+    let payer = cfg.fee_payer.as_deref();
+    let keypair = cfg.keypair.as_deref();
+    let can_pay = match keypair.filter(|path| !ledger && std::path::Path::new(path).exists()) {
+        Some(_) => crate::infra::signer::resolve_signer(None, None, keypair, payer).map(drop),
+        None => payer.map_or(Ok(()), |payer| {
+            crate::infra::signer::resolve_fee_payer(payer).map(drop)
+        }),
+    };
+    match can_pay {
+        Ok(()) => push_check(&mut checks, "ok", "fee-payer", "the fee payer can pay"),
+        Err(e) => push_check(&mut checks, "error", "fee-payer", e.to_string()),
+    }
+
     if cfg.multisig.is_some() {
         push_check(
             &mut checks,
@@ -298,6 +318,7 @@ fn cmd_doctor(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Ms
             cluster_kind: cluster_kind.to_string(),
             commitment: cfg.commitment,
             keypair: cfg.keypair,
+            fee_payer: cfg.fee_payer,
             ledger,
             multisig: cfg.multisig,
             vault_index: cfg.vault_index,

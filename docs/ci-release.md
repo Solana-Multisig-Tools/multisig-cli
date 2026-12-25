@@ -21,6 +21,7 @@ It enforces:
 - `cargo test --locked --all-features`
 - `cargo test --locked --no-default-features`
 - `cargo test --locked --no-default-features --features ledger`
+- `cargo test --locked --no-default-features --features vector`
 - `cargo test --locked --no-default-features --features tui`
 - `cargo clippy --locked --all-targets --all-features -- -D warnings`
 - `cargo package --locked`
@@ -58,7 +59,7 @@ The build jobs produce release binaries for:
 Release binaries are built with:
 
 ```sh
-cargo build --release --locked --no-default-features --features ledger
+cargo build --release --locked --no-default-features --features ledger,vector
 ```
 
 That intentionally excludes the experimental TUI feature from shipped artifacts.
@@ -86,6 +87,16 @@ The tagged dry run requires a clean worktree and requires the tag to point at `H
 ```text
 target/release-dry-run/
 ```
+
+## Vector End-To-End
+
+Run this when a change touches signing, the transaction pipeline, or `.sqds` files:
+
+```sh
+scripts/vector-e2e.sh
+```
+
+It starts a local validator with mainnet's Squads program and Vector's programs, then creates a multisig and proposes, votes, and executes with a key of every Vector scheme. It takes about half a minute, needs `solana-test-validator` 4.3 or later, `curl`, and `jq`, and spends nothing.
 
 ## Devnet Smoke
 

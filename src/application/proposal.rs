@@ -34,6 +34,7 @@ pub(crate) fn build_proposal_create_instruction(
     multisig: Pubkey,
     proposal: Pubkey,
     creator: Pubkey,
+    rent_payer: Pubkey,
     transaction_index: u64,
     draft: bool,
 ) -> Instruction {
@@ -48,7 +49,7 @@ pub(crate) fn build_proposal_create_instruction(
             AccountMeta::new_readonly(multisig, false),
             AccountMeta::new(proposal, false),
             AccountMeta::new_readonly(creator, true),
-            AccountMeta::new(creator, true),
+            AccountMeta::new(rent_payer, true),
             AccountMeta::new_readonly(SYSTEM_PROGRAM, false),
         ],
         data,
@@ -153,6 +154,7 @@ pub(crate) fn build_config_transaction_execute_instruction(
     proposal: Pubkey,
     transaction: Pubkey,
     executor: Pubkey,
+    rent_payer: Pubkey,
     actions: &[ConfigAction],
 ) -> Instruction {
     let mut accounts = vec![
@@ -160,7 +162,7 @@ pub(crate) fn build_config_transaction_execute_instruction(
         AccountMeta::new_readonly(executor, true),
         AccountMeta::new(proposal, false),
         AccountMeta::new_readonly(transaction, false),
-        AccountMeta::new(executor, true),
+        AccountMeta::new(rent_payer, true),
         AccountMeta::new_readonly(SYSTEM_PROGRAM, false),
     ];
 
@@ -190,6 +192,7 @@ pub fn prepare_execute_proposal(
     multisig_addr: &Pubkey,
     index: u64,
     executor: Pubkey,
+    rent_payer: Pubkey,
     config: &Config,
 ) -> Result<ExecuteProposalPlan, MsigError> {
     let program_id = config.program_id;
@@ -273,6 +276,7 @@ pub fn prepare_execute_proposal(
             proposal_pubkey,
             tx_pubkey,
             executor,
+            rent_payer,
             &ctx.actions,
         )
     } else {
@@ -579,7 +583,14 @@ fn execute_proposal_inner(
     skip_confirm: bool,
     quiet: bool,
 ) -> Result<Option<String>, MsigError> {
-    let plan = prepare_execute_proposal(rpc, multisig_addr, index, signer.pubkey(), config)?;
+    let plan = prepare_execute_proposal(
+        rpc,
+        multisig_addr,
+        index,
+        signer.pubkey(),
+        signer.payer(),
+        config,
+    )?;
     let prepared = PreparedTransaction {
         instructions: vec![plan.instruction],
         description: format!("Execute proposal #{index}"),

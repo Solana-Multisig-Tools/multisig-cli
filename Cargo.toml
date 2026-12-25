@@ -47,8 +47,40 @@ ed25519-dalek = "2.2.0"
 # Optional: Solana Instruction type for the library SDK (feature-gated)
 solana-instruction = { version = "2", default-features = false, features = ["std"], optional = true }
 
+# Optional: post-quantum keys through Vector (feature-gated)
+vector-signer = { version = "=0.2.0-rc.2", optional = true }
+vector-mldsa44 = { version = "=0.1.0-rc.2", optional = true }
+vector-falcon512 = { version = "=0.1.0-rc.2", optional = true }
+vector-ed25519 = { version = "=0.1.0-rc.2", optional = true }
+# Types in vector-signer's API
+vector-instruction = { package = "solana-instruction", version = "3.4", optional = true }
+solana-address = { version = "2.9", optional = true }
+solana-message = { version = "4.6", features = ["wincode"], optional = true }
+fips204 = { version = "0.5.2", default-features = false, features = ["default-rng", "ml-dsa-44"], optional = true }
+# 0.4 dropped the original Falcon's message hash, which the verifier uses.
+# Never enable `shake256x4`: it changes the key that a seed makes.
+fn-dsa = { version = "=0.3.0", optional = true }
+rand_core = { version = "0.6", features = ["getrandom"], optional = true }
+# What solana-keygen makes wallets with
+bip39 = { version = "2.2.2", default-features = false, features = ["zeroize"], optional = true }
+solana-keypair = { version = "3.1.2", optional = true }
+
 [features]
-default = ["ledger"]
+default = ["ledger", "vector"]
+vector = [
+  "dep:vector-signer",
+  "dep:vector-mldsa44",
+  "dep:vector-falcon512",
+  "dep:vector-ed25519",
+  "dep:vector-instruction",
+  "dep:solana-address",
+  "dep:solana-message",
+  "dep:fips204",
+  "dep:fn-dsa",
+  "dep:rand_core",
+  "dep:bip39",
+  "dep:solana-keypair",
+]
 tui = ["dep:ratatui", "dep:crossterm"]
 ledger = ["dep:ledger-transport-hid", "dep:ledger-apdu"]
 instruction-builder = ["dep:solana-instruction"]

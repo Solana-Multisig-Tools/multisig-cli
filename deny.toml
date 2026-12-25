@@ -66,6 +66,51 @@ name = "unicode-ident"
 version = "*"
 allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
 
+[[licenses.exceptions]]
+name = "solana-ed25519"
+version = "*"
+allow = ["BSD-3-Clause"]
+
+[[licenses.exceptions]]
+name = "fn-dsa"
+version = "*"
+allow = ["Unlicense"]
+
+[[licenses.exceptions]]
+name = "fn-dsa-comm"
+version = "*"
+allow = ["Unlicense"]
+
+[[licenses.exceptions]]
+name = "fn-dsa-kgen"
+version = "*"
+allow = ["Unlicense"]
+
+[[licenses.exceptions]]
+name = "fn-dsa-sign"
+version = "*"
+allow = ["Unlicense"]
+
+[[licenses.exceptions]]
+name = "fn-dsa-vrfy"
+version = "*"
+allow = ["Unlicense"]
+
+[[licenses.exceptions]]
+name = "bip39"
+version = "*"
+allow = ["CC0-1.0"]
+
+[[licenses.exceptions]]
+name = "bitcoin_hashes"
+version = "*"
+allow = ["CC0-1.0"]
+
+[[licenses.exceptions]]
+name = "hex-conservative"
+version = "*"
+allow = ["CC0-1.0"]
+
 [bans]
 multiple-versions = "deny"
 wildcards = "deny"
@@ -79,7 +124,10 @@ skip = [
   { crate = "thiserror-impl@1.0.69", reason = "paired with thiserror 1 from ledger-transport-hid" },
   { crate = "windows-sys@0.52.0", reason = "ring uses windows-sys 0.52 while crossterm/rustix use newer windows-sys" },
 ]
-skip-tree = []
+skip-tree = [
+  { crate = "solana-keypair", reason = "solana-keygen makes wallets with this version, which uses an older rand" },
+  { crate = "vector-signer", reason = "Vector uses the current Solana crates, and those use the current RustCrypto; msig is on the previous major version of both" },
+]
 
 [sources]
 unknown-registry = "deny"

@@ -17,17 +17,10 @@ impl CommandContext {
     /// Build a CommandContext from resolved config and flags.
     pub fn build(
         config: Config,
-        ledger_flag: Option<&str>,
-        keypair_flag: Option<&str>,
+        signer: Box<dyn Signer>,
         program_id_override: Option<&str>,
     ) -> Result<Self, MsigError> {
         let rpc = SolanaRpcClient::with_commitment(&config.cluster, &config.commitment);
-
-        let signer = crate::infra::signer::resolve_signer(
-            ledger_flag,
-            keypair_flag,
-            config.keypair.as_deref(),
-        )?;
 
         let program_id = match program_id_override {
             Some(id) => id

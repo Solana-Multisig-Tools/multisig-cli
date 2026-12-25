@@ -67,7 +67,7 @@ pub(crate) fn borsh_read_option_string(buf: &[u8]) -> Result<(Option<String>, us
     }
 }
 
-/// Minimal Solana account metadata used for legacy message compilation.
+/// Minimal Solana account metadata used for message compilation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountMeta {
     pub pubkey: Pubkey,

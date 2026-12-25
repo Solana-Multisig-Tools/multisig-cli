@@ -25,7 +25,10 @@ use theme::Theme;
 /// Main entry point for the TUI. Called when `msig tui` is run.
 pub fn launch_tui(globals: GlobalOpts) -> Result<(), MsigError> {
     let flags = globals.to_global_flags();
-    let cfg = config::load_config(&flags)?;
+    let mut cfg = config::load_config(&flags)?;
+    if globals.ledger.is_some() {
+        cfg.keypair = None;
+    }
 
     // Set up channels
     let (request_tx, request_rx) = mpsc::channel::<RpcRequest>();
@@ -271,8 +274,7 @@ fn run_proposal_action(
     action: ProposalAction,
     dry_run: bool,
 ) -> Result<Option<String>, MsigError> {
-    let signer =
-        crate::infra::signer::resolve_signer(ledger.as_deref(), None, config.keypair.as_deref())?;
+    let signer = resolve_signer(client, &config, ledger.as_deref())?;
     let multisig: solana_pubkey::Pubkey = multisig
         .parse()
         .map_err(|_| MsigError::Usage("invalid multisig address".into()))?;
@@ -322,6 +324,28 @@ fn run_proposal_action(
     }
 }
 
+/// Refuses an unregistered key: registering costs SOL, and this cannot ask first.
+fn resolve_signer(
+    client: &SolanaRpcClient,
+    config: &crate::infra::config::Config,
+    ledger: Option<&str>,
+) -> Result<Box<dyn crate::infra::signer::Signer>, MsigError> {
+    let signer = crate::infra::signer::resolve_signer(
+        ledger,
+        None,
+        config.keypair.as_deref(),
+        config.fee_payer.as_deref(),
+    )?;
+    if let Some(key) = signer.on_chain() {
+        if key.registration(client, &signer.payer())?.is_some() {
+            return Err(MsigError::Signing(
+                "this key is not registered on-chain yet. Sign once from the command line first, for example with 'msig proposal approve <INDEX>'".into(),
+            ));
+        }
+    }
+    Ok(signer)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn create_sol_transfer(
     client: &SolanaRpcClient,
@@ -333,8 +357,7 @@ fn create_sol_transfer(
     vault_index: u8,
     dry_run: bool,
 ) -> Result<Option<String>, MsigError> {
-    let signer =
-        crate::infra::signer::resolve_signer(ledger.as_deref(), None, config.keypair.as_deref())?;
+    let signer = resolve_signer(client, &config, ledger.as_deref())?;
     let multisig: solana_pubkey::Pubkey = multisig
         .parse()
         .map_err(|_| MsigError::Usage("invalid multisig address".into()))?;

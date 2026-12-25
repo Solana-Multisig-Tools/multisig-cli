@@ -40,7 +40,7 @@ msig --cluster mainnet --ledger --multisig <MULTISIG> config doctor
 msig --cluster mainnet --ledger --multisig <MULTISIG> --output json config preflight
 ```
 
-Do not set `MSIG_TRUST_PROJECT_CONFIG=1` unless you reviewed the current directory's `.msig.toml`. Custom RPC URLs, localhost RPC, custom program IDs, keypair paths, and priority fees are sensitive.
+Do not set `MSIG_TRUST_PROJECT_CONFIG=1` unless you reviewed the current directory's `.msig.toml`. Custom RPC URLs, localhost RPC, custom program IDs, keypair and fee payer paths, and priority fees are sensitive.
 
 ## 3. Inspect The Proposal
 

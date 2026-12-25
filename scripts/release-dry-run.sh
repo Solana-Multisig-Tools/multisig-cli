@@ -83,7 +83,7 @@ if (( ${#package_flags[@]} > 0 )); then
 else
   run cargo package --locked
 fi
-run cargo build --release --locked --no-default-features --features ledger --target "${host_target}"
+run cargo build --release --locked --no-default-features --features ledger,vector --target "${host_target}"
 
 rm -rf "${dist_dir}"
 mkdir -p "${dist_dir}"

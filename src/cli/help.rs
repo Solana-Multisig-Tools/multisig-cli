@@ -13,11 +13,16 @@ pub fn print_help() {
     println!("  tx        Inspect and export transactions");
     println!("  program   Program upgrade proposals");
     println!("  rent      Rent collector and reclaim");
+    #[cfg(feature = "vector")]
+    println!("  key       Create a wallet or a post-quantum key");
     println!("  config    Manage configuration");
     println!();
     println!("GLOBAL OPTIONS:");
     println!("  --cluster <URL|MONIKER>   RPC endpoint (devnet, mainnet, or URL)");
-    println!("  --keypair <FILE>          Path to keypair JSON");
+    println!("  --keypair <FILE>          Path to a keypair or post-quantum key file");
+    println!(
+        "  --fee-payer <FILE>        Keypair file or usb://ledger that pays instead of the signer"
+    );
     println!("  --ledger [N]              Use Ledger hardware wallet");
     println!("  --multisig <ADDR>         Multisig address");
     println!("  --vault-index <N>         Vault index (default: 0)");
@@ -91,6 +96,30 @@ pub fn print_resource_help(resource: &str) {
             println!(
                 "  Use --memo <TEXT> to record a UTF-8 note with the vote (approve/reject/cancel)."
             );
+        }
+        "key" => {
+            println!("msig key — Create a key to sign with\n");
+            println!("  msig key create [--scheme <SCHEME>] [--outfile <FILE>] [--force] [--show-phrase]");
+            println!();
+            println!("  SCHEME:");
+            println!(
+                "    ed25519         An ordinary Solana wallet, as solana-keygen makes (default)"
+            );
+            println!("    mldsa44         Post-quantum, ML-DSA-44");
+            println!("    falcon512       Post-quantum, Falcon-512");
+            println!("    vector-ed25519  Ed25519, checked by the Vector program");
+            println!();
+            println!("  A wallet goes in ~/.config/solana/id.json, any other key in ~/.config/msig/key.json.");
+            println!("  Your first key is the one msig signs with. To switch to another:");
+            println!("    msig config set keypair <FILE>    or --keypair <FILE> for one command");
+            println!();
+            println!("  A post-quantum key can't pay fees, so your Solana wallet does. If you have none,");
+            println!(
+                "  one is created too. Use --fee-payer <FILE> for another wallet, or a Ledger."
+            );
+            println!();
+            println!("  A new wallet's recovery phrase is shown once. With JSON output it goes to stderr,");
+            println!("  and only if that is a terminal or you pass --show-phrase.");
         }
         "transfer" => {
             println!("msig transfer — Create transfer proposals\n");

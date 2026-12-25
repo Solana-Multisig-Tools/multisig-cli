@@ -10,7 +10,7 @@ CLI for Squads Multisig v4 on Solana.
 - Show decoded proposal instructions and verbose account metas before signing.
 - Simulate proposal execution and surface SOL/token balance diffs.
 - Create transfer, member, config, program-upgrade, rent, template, and raw vault transaction proposals.
-- Sign with a keypair, Ledger, or offline `.sqds` workflow.
+- Sign with a keypair, Ledger, post-quantum key (through Vector), or offline `.sqds` workflow.
 - Print the same Solana message hash that Ledger blind signing displays.
 
 ## Install
@@ -102,12 +102,33 @@ msig tx combine approve-a.sqds approve-b.sqds --file approve-combined.sqds
 msig tx import approve-combined.sqds
 ```
 
+### Post-Quantum Keys
+
+A member can be an ML-DSA-44 or Falcon-512 key, which the [Vector](https://github.com/blueshift-gg/vector) program checks on-chain. You use it like any other key:
+
+```sh
+msig key create --scheme mldsa44       # or falcon512
+msig member add <ADDRESS>              # adds the key to your multisig
+msig config set keypair ~/.config/msig/key.json    # signs with it from now on
+msig proposal approve <INDEX>
+```
+
+If it is your only key, `msig` already signs with it. Otherwise your default stays until you switch it, as above. `--keypair <FILE>` picks a key for one command.
+
+The first time the key signs, `msig` says what registering it on-chain costs, asks, and does it: about 0.06 SOL for ML-DSA-44, and less than 0.01 SOL for Falcon-512.
+
+A post-quantum key cannot pay fees, so your Solana wallet, `~/.config/solana/id.json`, pays for it. `key create` makes one if you have none. The fee payer needs no permission in the multisig. Use `--fee-payer <FILE>` or `default.fee_payer` for another keypair file or a Ledger. Both also work with any other signer.
+
+There is no recovery phrase for a post-quantum key. Back up its file. It cannot sign `.sqds` files.
+
+`msig key create` without `--scheme` makes an ordinary Solana wallet, as `solana-keygen new` does.
+
 ## Safety Defaults
 
 - `.sqds` import independently decodes the Solana message instead of trusting advisory metadata.
-- `.msig.toml` is only auto-loaded from the current directory; custom RPC URLs, keypair paths, program IDs, localhost, and priority fees require explicit trust.
+- `.msig.toml` is only auto-loaded from the current directory; custom RPC URLs, keypair and fee payer paths, program IDs, localhost, and priority fees require explicit trust.
 - Templates are explicit TOML files and cannot execute code, call RPC, read environment variables, include other files, or mark non-vault accounts as signers.
-- Release binaries are built with the `ledger` feature only; the experimental TUI is not shipped.
+- Release binaries are built with the `ledger` and `vector` features only; the experimental TUI is not shipped.
 - CI and release run locked dependency checks, RustSec advisory checks, dependency policy checks, formatting, tests, clippy, package verification, and checksum builds.
 
 More detail: [docs/trust-policy.md](docs/trust-policy.md) and [docs/ci-release.md](docs/ci-release.md).
