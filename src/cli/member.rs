@@ -81,7 +81,11 @@ pub(super) fn print_members(
     format_key: impl Fn(&str) -> String,
 ) -> Result<(), MsigError> {
     let keys: Vec<Pubkey> = members.iter().map(|m| m.key).collect();
-    let badges = key_badges(rpc, &keys)?;
+    // The badges are an extra request. The members are already here.
+    let badges = key_badges(rpc, &keys).unwrap_or_else(|e| {
+        eprintln!("Warning: could not look up the members' key types: {e}");
+        vec![String::new(); keys.len()]
+    });
 
     let mut headers = vec!["Member", "Permissions"];
     if badges.iter().any(|badge| !badge.is_empty()) {

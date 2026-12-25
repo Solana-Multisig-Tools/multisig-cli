@@ -216,6 +216,13 @@ fn cmd_doctor(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Ms
         ),
     }
 
+    if let Some(payer) = cfg.fee_payer.as_deref() {
+        match crate::infra::signer::resolve_fee_payer(payer) {
+            Ok(_) => push_check(&mut checks, "ok", "fee-payer", format!("{payer} can pay")),
+            Err(e) => push_check(&mut checks, "error", "fee-payer", e.to_string()),
+        }
+    }
+
     if cfg.multisig.is_some() {
         push_check(
             &mut checks,

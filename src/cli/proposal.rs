@@ -73,9 +73,10 @@ fn cmd_simulate(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), 
     let before = rpc.get_multiple_accounts(&account_refs)?;
 
     let (recent_blockhash, _) = rpc.get_latest_blockhash()?;
-    let tx_b64 = crate::application::pipeline::compile_unsigned_legacy_transaction_base64(
+    let tx_b64 = crate::application::pipeline::compile_unsigned_transaction_base64(
+        &rpc,
+        signer.as_ref(),
         &[plan.instruction],
-        &signer.payer(),
         &recent_blockhash,
     )?;
     let simulation = rpc.simulate_transaction_with_accounts(&tx_b64, &watched_accounts)?;

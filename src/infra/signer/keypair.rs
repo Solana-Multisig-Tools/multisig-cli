@@ -38,7 +38,10 @@ pub(super) fn read_key_file(path: &str) -> Result<Zeroizing<String>, MsigError> 
 
 /// The wallet that `solana-keygen new` makes, and its recovery phrase.
 #[cfg(feature = "vector")]
-pub fn create_wallet(path: &str) -> Result<(solana_pubkey::Pubkey, Zeroizing<String>), MsigError> {
+pub fn create_wallet(
+    path: &str,
+    save: super::Save,
+) -> Result<(solana_pubkey::Pubkey, Zeroizing<String>), MsigError> {
     use rand_core::RngCore;
 
     let failed =
@@ -50,7 +53,11 @@ pub fn create_wallet(path: &str) -> Result<(solana_pubkey::Pubkey, Zeroizing<Str
     let mnemonic = bip39::Mnemonic::from_entropy(&*entropy).map_err(|e| failed(&e))?;
     let seed = Zeroizing::new(mnemonic.to_seed_normalized(""));
     let keypair = solana_keypair::keypair_from_seed(&*seed).map_err(|e| failed(&e))?;
-    solana_keypair::write_keypair_file(&keypair, path).map_err(|e| failed(&e))?;
+    // The file `solana-keygen` writes: the 64 bytes as a JSON array.
+    let bytes = Zeroizing::new(keypair.to_bytes());
+    let mut contents = Zeroizing::new(Vec::with_capacity(512));
+    serde_json::to_writer(&mut *contents, &bytes[..]).map_err(|e| failed(&e))?;
+    super::save_key_file(path, &contents, save)?;
     let phrase = Zeroizing::new(mnemonic.to_string());
     Ok((KeypairSigner::from_file(path)?.pubkey(), phrase))
 }

@@ -118,9 +118,15 @@ impl Signer for PaidBy {
     }
 
     fn sign_as(&self, key: &Pubkey, message: &[u8]) -> Result<Option<Vec<u8>>, MsigError> {
-        match self.payer.sign_as(key, message)? {
+        // If both hold `key`, the one that shows it on a device signs.
+        let (first, second) = if self.signer.requires_device_review() {
+            (&self.signer, &self.payer)
+        } else {
+            (&self.payer, &self.signer)
+        };
+        match first.sign_as(key, message)? {
             Some(signature) => Ok(Some(signature)),
-            None => self.signer.sign_as(key, message),
+            None => second.sign_as(key, message),
         }
     }
 
@@ -140,7 +146,7 @@ pub fn resolve_signer(
 ) -> Result<Box<dyn Signer>, MsigError> {
     let signer = resolve_member(ledger_flag, keypair_flag, config_keypair)?;
     let payer = match fee_payer {
-        Some(value) => resolve_keypair_value(value)?,
+        Some(value) => resolve_fee_payer(value)?,
         None if signer.on_chain().is_none() => return Ok(signer),
         None => {
             let wallet = solana_keypair_path().filter(|path| path.exists());
@@ -155,13 +161,72 @@ pub fn resolve_signer(
             )?)
         }
     };
+    Ok(Box::new(PaidBy { signer, payer }))
+}
+
+/// A key file or a Ledger URL that can pay fees.
+pub fn resolve_fee_payer(value: &str) -> Result<Box<dyn Signer>, MsigError> {
+    let payer = resolve_keypair_value(value)?;
     if payer.on_chain().is_some() {
         return Err(MsigError::Usage(
             "a post-quantum key can't pay fees. Use a Solana wallet or a Ledger as the fee payer"
                 .into(),
         ));
     }
-    Ok(Box::new(PaidBy { signer, payer }))
+    Ok(payer)
+}
+
+/// How a new key file treats a file already at its path.
+#[cfg(feature = "vector")]
+#[derive(Clone, Copy, PartialEq)]
+pub enum Save {
+    /// Fails if there is one, even one made a moment ago.
+    New,
+    /// Takes its place, once the new file is whole on disk.
+    Replace,
+}
+
+/// Saves a key so that no other key is lost.
+#[cfg(feature = "vector")]
+fn save_key_file(path: &str, contents: &[u8], save: Save) -> Result<(), MsigError> {
+    use std::io::Write;
+    use std::path::{Path, PathBuf};
+
+    let create = |path: &Path| {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut out = options.open(path).map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => MsigError::Usage(format!(
+                "refusing to overwrite {} without --force",
+                path.display()
+            )),
+            _ => MsigError::Io(e),
+        })?;
+        // From here the file is ours, so a half-written one is removed.
+        out.write_all(contents)
+            .and_then(|()| out.sync_all())
+            .map_err(|e| {
+                let _ = std::fs::remove_file(path);
+                MsigError::Io(e)
+            })
+    };
+    if save == Save::New {
+        if let Some(dir) = Path::new(path).parent() {
+            std::fs::create_dir_all(dir).map_err(MsigError::Io)?;
+        }
+        return create(Path::new(path));
+    }
+    let temp = PathBuf::from(format!("{path}.{}.tmp", std::process::id()));
+    create(&temp)?;
+    std::fs::rename(&temp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&temp);
+        MsigError::Io(e)
+    })
 }
 
 fn resolve_member(

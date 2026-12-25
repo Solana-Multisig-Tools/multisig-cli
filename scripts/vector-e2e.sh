@@ -109,7 +109,8 @@ msig --keypair payer.json tx import legacy.sqds --sign --push >/dev/null
 index=1
 for scheme in mldsa44 falcon512 vector-ed25519; do
   step "${scheme}: create a key offline, and add it as a member"
-  msig --fee-payer payer.json --dry-run key create --outfile "${scheme}.json" --scheme "${scheme}" >/dev/null
+  [[ "$(msig --fee-payer payer.json --output json --dry-run key create --outfile "${scheme}.json" --scheme "${scheme}" \
+    | jq .dry_run)" == true ]] || fail "a dry run is not reported as JSON"
   [[ ! -e "${scheme}.json" ]] || fail "a dry run wrote a key"
   member="$(MSIG_CLUSTER=http://127.0.0.1:1 msig --fee-payer payer.json --output json \
     key create --outfile "${scheme}.json" --scheme "${scheme}" | jq -r .address)"
@@ -128,7 +129,10 @@ export MSIG_FEE_PAYER=payer.json
 step "keypair signer: require three signatures"
 index=$((index + 1))
 msig --keypair admin.json multisig set-threshold 3 >/dev/null
-msig --keypair admin.json proposal approve "${index}" >/dev/null
+before="$(lamports payer.json)"
+shown="$(NO_COLOR=1 msig --output table --keypair admin.json --priority-fee 1000000 \
+  proposal approve "${index}" 2>&1 >/dev/null | sed -n 's/.*Estimated fee: \([0-9]*\) lamports/\1/p')"
+[[ "$((before - $(lamports payer.json)))" == "${shown}" ]] || fail "the legacy fee shown was ${shown}"
 msig --keypair admin.json proposal execute "${index}" >/dev/null
 vault="$(msig --output json multisig info | jq -r .vault_address)"
 solana -u "${url}" airdrop 10 "${vault}" >/dev/null
@@ -141,9 +145,12 @@ for scheme in mldsa44 falcon512 vector-ed25519; do
     first=(--output table --keypair "${scheme}.json" transfer sol 1.5 "${recipient}")
     solana-keygen new --no-bip39-passphrase --silent --outfile poor.json >/dev/null
     refuses "SOL more. Send it to $(solana-keygen pubkey poor.json)" --fee-payer poor.json "${first[@]}"
-    msig --dry-run "${first[@]}" 2>&1 | grep -q "nothing was sent" || fail "a dry run does not say that the key is not registered"
+    refuses "only once it is registered" --dry-run "${first[@]}"
     out="$("${bin}" "${first[@]}" <<<n 2>&1)" && fail "registered without confirmation"
-    grep -q "costs .* SOL, once" <<<"${out}" || fail "the confirmation does not name the cost: ${out}"
+    grep -q "costs .* SOL of rent, once" <<<"${out}" || fail "the confirmation does not name the rent: ${out}"
+    grep -q "Estimated fee: 5000 lamports" <<<"${out}" || fail "the confirmation does not name the fee: ${out}"
+    "${bin}" --output json "${first[@]}" </dev/null >/dev/null 2>&1 && fail "registered without confirmation, as JSON"
+    [[ -z "$(solana -u "${url}" account "$(jq -r .address mldsa44.json)" 2>/dev/null)" ]] || fail "the key was registered without confirmation"
   fi
   msig --keypair "${scheme}.json" transfer sol 1.5 "${recipient}" >/dev/null
   msig --keypair "${scheme}.json" --dry-run proposal approve "${index}" >/dev/null 2>&1
@@ -156,7 +163,8 @@ for scheme in mldsa44 falcon512 vector-ed25519; do
   [[ "$(votes "${index}")" == "Active 2" ]] || fail "two votes made proposal ${index} $(votes "${index}")"
   refuses "must be 'Approved'" --keypair "${scheme}.json" proposal execute "${index}"
   msig --keypair vector-ed25519.json proposal approve "${index}" >/dev/null
-  msig --keypair "${scheme}.json" proposal simulate "${index}" >/dev/null
+  [[ "$(msig --output json --keypair "${scheme}.json" proposal simulate "${index}" | jq .ok)" == true ]] \
+    || fail "the simulation of proposal ${index} failed"
   msig --keypair "${scheme}.json" proposal execute "${index}" >/dev/null
   paid=$((paid + 1500000000))
   [[ "$(lamports "${recipient}")" == "${paid}" ]] || fail "the recipient has $(lamports "${recipient}"), not ${paid}"
@@ -218,7 +226,8 @@ msig key create --scheme falcon512 >/dev/null
 export HOME="${work}/pq-user" XDG_CONFIG_HOME="${work}/pq-user/.config"
 mkdir -p "${HOME}"
 refuses "needs a fee payer. Run 'msig key create'" --keypair "${work}/mldsa44.json" proposal approve 1
-payer="$(msig --output json key create --scheme mldsa44 | jq -r .fee_payer)"
+payer="$(msig --output json key create --scheme mldsa44 2>phrase.log | jq -r .fee_payer)"
+! grep -q "Recovery phrase:" phrase.log || fail "a recovery phrase went to a log"
 [[ "$(solana-keygen pubkey)" == "${payer}" ]] || fail "it did not create a wallet to pay for the key"
 solana -u "${url}" airdrop 100 "${payer}" >/dev/null
 member="$(jq -r .address "${HOME}/.config/msig/key.json")"
@@ -239,6 +248,17 @@ echo 'default.fee_payer = "payer.json"' >.msig.toml
 refuses "refusing to auto-load default.fee_payer" config show
 rm .msig.toml
 refuses "can't pay fees" --keypair mldsa44.json --fee-payer falcon512.json proposal approve 1
+refuses "can't pay fees" --fee-payer mldsa44.json key create --outfile other.json --scheme falcon512
+[[ ! -e other.json ]] || fail "it made a key that nothing can pay for"
+[[ "$(msig --fee-payer missing.json --output json config preflight | jq .summary.ready)" == false ]] \
+  || fail "preflight is ready without its fee payer"
+made=0 racers=()
+for _ in 1 2 3 4; do
+  msig key create --outfile race.json >/dev/null 2>&1 &
+  racers+=($!)
+done
+for racer in "${racers[@]}"; do wait "${racer}" && made=$((made + 1)); done
+[[ "${made}" == 1 ]] || fail "${made} keys were made in race.json"
 refuses "invalid --scheme 'rsa'" key create --outfile other.json --scheme rsa
 jq -c '.seed[0] = (.seed[0] + 1) % 256' mldsa44.json >damaged.json && chmod 600 damaged.json
 refuses "damaged.json is damaged" --keypair damaged.json --fee-payer payer.json proposal approve 1

@@ -5,7 +5,7 @@ use crate::error::{MsigError, OutputMode};
 use crate::infra::config::file::{save_config_value, solana_keypair_path, user_config_path};
 use crate::infra::signer::keypair::{create_wallet, KeypairSigner};
 use crate::infra::signer::vector::{Scheme, VectorSigner};
-use crate::infra::signer::{resolve_signer, Signer};
+use crate::infra::signer::{resolve_fee_payer, Save, Signer};
 
 const USAGE: &str = "Usage: msig key create [--scheme <SCHEME>] [--outfile <FILE>] [--force]";
 
@@ -64,20 +64,27 @@ fn cmd_create(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Ms
             "refusing to overwrite {file} without --force"
         )));
     }
+    let json = crate::output::detect_output_mode(globals.output.as_deref()) == OutputMode::Json;
     if globals.dry_run {
-        println!("Dry run: nothing was saved.");
+        if json {
+            crate::output::json::print_json(&serde_json::json!({
+                "dry_run": true,
+                "key_file": file,
+            }));
+        } else {
+            println!("Dry run: nothing was saved.");
+        }
         return Ok(());
     }
 
-    let json = crate::output::detect_output_mode(globals.output.as_deref()) == OutputMode::Json;
     let fee_payer = match (scheme, &cfg.fee_payer, wallet) {
         (None, _, _) => None,
-        (Some(_), Some(payer), _) => Some(resolve_signer(None, Some(payer), None, None)?.pubkey()),
+        (Some(_), Some(payer), _) => Some(resolve_fee_payer(payer)?.pubkey()),
         (Some(_), None, Some(wallet)) if Path::new(&wallet).exists() => {
             Some(KeypairSigner::from_file(&wallet)?.pubkey())
         }
         (Some(_), None, Some(wallet)) => {
-            let (address, phrase) = create_wallet(&wallet)?;
+            let (address, phrase) = create_wallet(&wallet, Save::New)?;
             if !json {
                 println!("Created a Solana wallet in {wallet}, to pay fees");
             }
@@ -87,14 +94,11 @@ fn cmd_create(globals: GlobalOpts, parser: &mut lexopt::Parser) -> Result<(), Ms
         (Some(_), None, None) => return Err(MsigError::Usage(USAGE.into())),
     };
 
-    if exists {
-        std::fs::remove_file(path).map_err(MsigError::Io)?;
-    } else if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(MsigError::Io)?;
-    }
+    // `exists` is true only with --force.
+    let save = if exists { Save::Replace } else { Save::New };
     let (address, phrase) = match scheme {
-        None => create_wallet(&file).map(|(address, phrase)| (address, Some(phrase)))?,
-        Some(scheme) => (VectorSigner::create(scheme, &file)?.pubkey(), None),
+        None => create_wallet(&file, save).map(|(address, phrase)| (address, Some(phrase)))?,
+        Some(scheme) => (VectorSigner::create(scheme, &file, save)?.pubkey(), None),
     };
     let key_file = absolute(&file);
     let named_payer = globals.fee_payer.as_deref().filter(|_| scheme.is_some());
@@ -180,14 +184,16 @@ fn parse_scheme(value: &str) -> Result<Option<Scheme>, MsigError> {
     }
 }
 
-/// Shown only once, so it goes to stderr when stdout is JSON.
+/// Shown only once. Beside JSON it goes to stderr, and only to a terminal: a job
+/// that keeps its logs would keep the wallet with them.
 fn print_phrase(phrase: &str, json: bool) {
-    let text = format!(
-        "Recovery phrase: {phrase}\nWrite it down and keep it secret: it restores this wallet.\n"
-    );
-    if json {
-        eprintln!("{text}");
+    use std::io::IsTerminal;
+    const KEEP: &str = "Write it down and keep it secret: it restores this wallet.";
+    if !json {
+        println!("Recovery phrase: {phrase}\n{KEEP}\n");
+    } else if std::io::stderr().is_terminal() {
+        eprintln!("Recovery phrase: {phrase}\n{KEEP}\n");
     } else {
-        println!("{text}");
+        eprintln!("The recovery phrase is not shown, since this is not a terminal. Keep a backup of the key file.\n");
     }
 }

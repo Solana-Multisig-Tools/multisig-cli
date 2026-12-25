@@ -383,8 +383,32 @@ pub fn compile_unsigned_legacy_transaction_base64(
     recent_blockhash: &str,
 ) -> Result<String, MsigError> {
     let message = compile_legacy_message(instructions, payer, recent_blockhash)?;
-    let required_signers = required_signers_from_message(&message)?;
-    let wire = wire_transaction(&message, &vec![[0u8; 64]; required_signers.len()])?;
+    unsigned_base64(&message)
+}
+
+/// The transaction `signer` would send for `instructions`, without signatures, for
+/// simulation: v1 for a post-quantum key, after the checks its signing makes.
+pub fn compile_unsigned_transaction_base64(
+    rpc: &dyn RpcProvider,
+    signer: &dyn Signer,
+    instructions: &[Instruction],
+    recent_blockhash: &str,
+) -> Result<String, MsigError> {
+    let payer = signer.payer();
+    let Some(key) = signer.on_chain() else {
+        return compile_unsigned_legacy_transaction_base64(instructions, &payer, recent_blockhash);
+    };
+    key.check(rpc, &payer, instructions)?;
+    let limits = Limits {
+        compute_units: MAX_COMPUTE_UNITS,
+        priority_fee: 0,
+    };
+    unsigned_base64(&key.compile(instructions, &payer, recent_blockhash, limits)?)
+}
+
+fn unsigned_base64(message: &[u8]) -> Result<String, MsigError> {
+    let required_signers = required_signers_from_message(message)?;
+    let wire = wire_transaction(message, &vec![[0u8; 64]; required_signers.len()])?;
     Ok(base64::engine::general_purpose::STANDARD.encode(wire))
 }
 
@@ -441,16 +465,14 @@ fn execute_transaction_inner(
     skip_confirm: bool,
     quiet: bool,
 ) -> Result<Option<String>, MsigError> {
-    let show = !quiet || signer.requires_device_review();
     // Creating a multisig, for example, needs no signature from the member.
     let on_chain = signer
         .on_chain()
         .filter(|_| is_signer_of(&signer.pubkey(), &prepared.instructions));
     if let Some(key) = on_chain {
-        if !register(rpc, signer, key, config, dry_run, skip_confirm || !show)? {
-            return Ok(None);
-        }
+        register(rpc, signer, key, config, dry_run, skip_confirm)?;
     }
+    let report = if quiet { Report::Quiet } else { Report::Full };
     run_transaction(
         rpc,
         signer,
@@ -459,7 +481,7 @@ fn execute_transaction_inner(
         config,
         dry_run,
         skip_confirm,
-        quiet,
+        report,
     )
 }
 
@@ -470,8 +492,20 @@ fn is_signer_of(key: &Pubkey, instructions: &[Instruction]) -> bool {
         .any(|meta| meta.is_signer && meta.pubkey == *key)
 }
 
-/// Puts a key on-chain the first time it signs. `false` if it still cannot sign,
-/// after a dry run.
+/// What [`run_transaction`] tells the user.
+#[derive(Clone, Copy, PartialEq)]
+enum Report {
+    /// The summary, the question, and the progress.
+    Full,
+    /// The summary and the question, on stderr. For a payment the user did not
+    /// ask for by name, whatever stdout is.
+    Summary,
+    /// Nothing, unless a device shows the transaction.
+    Quiet,
+}
+
+/// Puts a key on-chain the first time it signs. Asks first, in every output mode:
+/// only `--yes` approves the cost without a prompt.
 fn register(
     rpc: &dyn RpcProvider,
     signer: &dyn Signer,
@@ -479,12 +513,12 @@ fn register(
     config: &Config,
     dry_run: bool,
     skip_confirm: bool,
-) -> Result<bool, MsigError> {
+) -> Result<(), MsigError> {
     /// Fees and rent of the first proposals and votes.
     const FIRST_TRANSACTIONS: u64 = 20_000_000;
     let payer = signer.payer();
     let Some(registration) = key.registration(rpc, &payer)? else {
-        return Ok(true);
+        return Ok(());
     };
 
     let rent = rpc.get_minimum_balance_for_rent_exemption(registration.account_len)?;
@@ -493,7 +527,10 @@ fn register(
         .map_or(0, |account| account.lamports);
     eprintln!();
     eprintln!("  First use of this key. It must be registered on-chain before it can sign.");
-    eprintln!("  That costs {} SOL, once.", format_sol(rent));
+    eprintln!(
+        "  That costs {} SOL of rent, once, and the fee below.",
+        format_sol(rent)
+    );
     eprintln!();
     eprintln!("  Key:       {} {}", signer.pubkey(), key.title());
     eprintln!("  Fee payer: {payer} ({} SOL)", format_sol(balance));
@@ -505,21 +542,29 @@ fn register(
             format_sol(missing.next_multiple_of(10_000_000))
         )));
     }
-    if dry_run {
-        eprintln!("Dry run: nothing was sent. The key can sign once it is registered.");
-        return Ok(false);
-    }
-    if !skip_confirm {
-        confirm()?;
-    }
-
     let prepared = PreparedTransaction {
         instructions: registration.instructions,
         description: "Register your key".into(),
         review_instructions: vec![],
         extra_signers: vec![],
     };
-    let sent = run_transaction(rpc, signer, None, prepared, config, false, true, true)?;
+    let sent = run_transaction(
+        rpc,
+        signer,
+        None,
+        prepared,
+        config,
+        dry_run,
+        skip_confirm,
+        Report::Summary,
+    )?;
+    if dry_run {
+        // Not `Ok`: the RPC never saw the instructions the user asked about.
+        return Err(MsigError::Transaction(
+            "dry run: nothing was sent. Registering this key simulates, but what it would sign can be simulated only once it is registered"
+                .into(),
+        ));
+    }
     if key.registration(rpc, &payer)?.is_some() {
         return Err(MsigError::Transaction(format!(
             "{} was sent to register your key, but is not confirmed yet. Run this again in a moment",
@@ -527,7 +572,7 @@ fn register(
         )));
     }
     eprintln!("Registered.");
-    Ok(true)
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -539,8 +584,9 @@ fn run_transaction(
     config: &Config,
     dry_run: bool,
     skip_confirm: bool,
-    quiet: bool,
+    report: Report,
 ) -> Result<Option<String>, MsigError> {
+    let quiet = report != Report::Full;
     let description = prepared.description;
     let payer = signer.payer();
     let v1 = signer.on_chain();
@@ -583,6 +629,7 @@ fn run_transaction(
 
     // Phase 2: Rebuild with ComputeBudget
     let mut final_instructions = Vec::new();
+    let mut legacy_priority_fee = 0;
     if config.priority_fee > 0 && v1.is_some() {
         let units = padded_compute_unit_limit(units_consumed + authorize_units);
         limits.compute_units = units.min(MAX_COMPUTE_UNITS);
@@ -592,6 +639,10 @@ fn run_transaction(
             .div_ceil(1_000_000);
     } else if config.priority_fee > 0 {
         let cu_limit = padded_compute_unit_limit(units_consumed);
+        legacy_priority_fee = config
+            .priority_fee
+            .saturating_mul(cu_limit.into())
+            .div_ceil(1_000_000);
         let mut cu_limit_data = Vec::with_capacity(5);
         cu_limit_data.push(2u8);
         cu_limit_data.extend_from_slice(&cu_limit.to_le_bytes());
@@ -612,26 +663,28 @@ fn run_transaction(
     }
     final_instructions.extend(prepared.instructions);
 
-    let estimated_fee = match v1 {
-        Some(_) => {
-            // The runtime does not charge for a signature that a program checks.
-            let signatures = signature_count - usize::from(on_chain.is_some());
-            LAMPORTS_PER_SIGNATURE * signatures as u64 + limits.priority_fee
-        }
-        None => {
-            let other_payer = u64::from(payer != signer.pubkey());
-            LAMPORTS_PER_SIGNATURE * (1 + other_payer) + units_consumed / 1000
-        }
-    };
     // An on-chain signer signs only after the user confirms, so its message is not
     // final yet.
     let message = match v1 {
         Some(_) => None,
         None => Some(compile(&final_instructions, limits)?),
     };
+    // What the runtime charges: each signature the message asks for, and the
+    // compute limit at the configured price.
+    let estimated_fee = match &message {
+        None => {
+            // The runtime does not charge for a signature that a program checks.
+            let signatures = signature_count - usize::from(on_chain.is_some());
+            LAMPORTS_PER_SIGNATURE * signatures as u64 + limits.priority_fee
+        }
+        Some(message) => {
+            let signatures = required_signers_from_message(message)?.len();
+            LAMPORTS_PER_SIGNATURE * signatures as u64 + legacy_priority_fee
+        }
+    };
 
     // Phase 3: Display and confirm before any signer approval.
-    let show = !quiet || signer.requires_device_review();
+    let show = report != Report::Quiet || signer.requires_device_review();
     if show {
         let summary = build_summary(
             &description,

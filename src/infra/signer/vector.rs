@@ -181,26 +181,6 @@ fn is_vectors(account: &AccountData) -> bool {
     account.owner == vector_signer::ID.to_string()
 }
 
-fn write_key_file(path: &str, key: &impl Serialize) -> Result<(), MsigError> {
-    use std::io::Write;
-
-    // A buffer that grows leaves copies of the secret behind.
-    let mut contents = Zeroizing::new(Vec::with_capacity(1024));
-    serde_json::to_writer(&mut *contents, key)
-        .map_err(|e| MsigError::Signing(format!("failed to serialize key: {e}")))?;
-
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut out = options.open(path).map_err(MsigError::Io)?;
-    out.write_all(&contents).map_err(MsigError::Io)?;
-    out.sync_all().map_err(MsigError::Io)
-}
-
 /// An [`Account`] of any scheme.
 trait VectorKey: Send + Sync {
     fn address(&self) -> Address;
@@ -250,7 +230,7 @@ pub struct VectorSigner {
 }
 
 impl VectorSigner {
-    pub fn create(scheme: Scheme, path: &str) -> Result<Self, MsigError> {
+    pub fn create(scheme: Scheme, path: &str, save: super::Save) -> Result<Self, MsigError> {
         let mut seed = Zeroizing::new([0; 32]);
         OsRng
             .try_fill_bytes(&mut *seed)
@@ -261,7 +241,11 @@ impl VectorSigner {
             address: signer.pubkey().to_string(),
             seed: *signer.seed,
         };
-        write_key_file(path, &file)?;
+        // A buffer that grows leaves copies of the secret behind.
+        let mut contents = Zeroizing::new(Vec::with_capacity(1024));
+        serde_json::to_writer(&mut *contents, &file)
+            .map_err(|e| MsigError::Signing(format!("failed to serialize key: {e}")))?;
+        super::save_key_file(path, &contents, save)?;
         Ok(signer)
     }
 
